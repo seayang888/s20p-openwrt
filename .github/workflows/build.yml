@@ -101,14 +101,21 @@ jobs:
       - name: 断言走开源 mt76
         run: |
           cd openwrt
+          echo "--- .config 里所有 mt76/mt79xx 相关行 ---"
+          grep -E "mt7915|mt7986|mt76|mt_wifi" .config || echo "(无)"
+          echo "--- 设备相关行 ---"
+          grep -E "DEVICE_clx_s20p|ROOTFS_PARTSIZE" .config || echo "(无)"
           if grep -ri "mt_wifi" .config; then
             echo "::error::配置里出现 mt_wifi（闭源驱动），中止"
             exit 1
           fi
           grep -q "^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_clx_s20p=y" .config \
             || { echo "::error::设备 clx_s20p 未生效"; exit 1; }
-          grep -qE "^CONFIG_MT7915E=(y|m)" .config \
-            || { echo "::error::mt76 的 MT7915E 未启用"; exit 1; }
+          # kmod-mt7915e 是 mt76 承载 MT7986 的模块，符号是 CONFIG_PACKAGE_kmod-*
+          grep -qE "^CONFIG_PACKAGE_kmod-mt7915e=[ym]" .config \
+            || { echo "::error::mt76 的 kmod-mt7915e 未启用"; exit 1; }
+          grep -qE "^CONFIG_PACKAGE_kmod-mt7986-firmware=[ym]" .config \
+            || { echo "::error::mt7986 无线固件包未启用"; exit 1; }
           echo "OK：开源 mt76 路线确认"
 
       - name: 下载源码包
