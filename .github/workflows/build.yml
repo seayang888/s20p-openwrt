@@ -50,7 +50,7 @@ jobs:
           sudo apt-get install -y build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
             python3 python3-setuptools python3-dev rsync unzip zlib1g-dev \
-            file wget swig time ccache
+            file wget swig time ccache squashfs-tools
 
       - name: ccache 缓存
         uses: actions/cache@v4
@@ -126,16 +126,61 @@ jobs:
 
       - name: 收集产物与校验
         run: |
+          set -e
           cd openwrt
           OUT="bin/targets/$TARGET/$SUBTARGET"
           ls -lh "$OUT"
-          ( cd "$OUT" && sha256sum *.bin 2>/dev/null ) | tee /tmp/SHA256SUMS
-          if strings "$OUT"/*.bin 2>/dev/null | grep -qi "WOCPU"; then
-            echo "::error::产物中发现 mt_wifi 的 RAM code（WOCPU）"
+          ( cd "$OUT" && sha256sum *.bin ) | tee /tmp/SHA256SUMS
+
+          MAN=$(ls "$OUT"/*.manifest)
+          echo "=== manifest 中的 wifi / mt79 相关包 ==="
+          grep -iE 'mt79|mt76|wifi' "$MAN" || echo "(无)"
+
+          echo "=== 门禁 1：manifest 不得含闭源 mt_wifi 包 ==="
+          if grep -qiE '(^|[^a-z0-9_])(mt_wifi|mt-wifi)' "$MAN"; then
+            echo "::error::manifest 中出现闭源 mt_wifi 相关包"
             exit 1
           fi
-          echo "--- sysupgrade.bin 内的 tar 成员 ---"
-          tar tf "$OUT"/*sysupgrade.bin 2>/dev/null || echo "(非 tar?)"
+          echo "通过"
+
+          echo "=== 门禁 2：开源 mt76 必须在清单里 ==="
+          grep -qE '^kmod-mt7915e([[:space:]]|$)' "$MAN" \
+            || { echo "::error::manifest 缺 kmod-mt7915e"; exit 1; }
+          grep -qE '^kmod-mt7986-firmware([[:space:]]|$)' "$MAN" \
+            || { echo "::error::manifest 缺 kmod-mt7986-firmware"; exit 1; }
+          echo "通过"
+
+          echo "=== sysupgrade.bin 内的 tar 成员 ==="
+          tar tvf "$OUT"/*sysupgrade.bin || echo "(tar 解析有警告，忽略)"
+          tar tf "$OUT"/*sysupgrade.bin || true
+
+          echo "=== 解出 root 并列出真实文件系统 ==="
+          rm -rf /tmp/su && mkdir -p /tmp/su
+          tar xf "$OUT"/*sysupgrade.bin -C /tmp/su root
+          ls -lh /tmp/su/root
+          unsquashfs -l /tmp/su/root > /tmp/rootfs.txt
+          echo "文件总数：$(wc -l < /tmp/rootfs.txt)"
+
+          echo "=== /lib/firmware 内容 ==="
+          grep -i '/lib/firmware/' /tmp/rootfs.txt || echo "(空)"
+          echo "=== /lib/modules 下 mt79xx 模块 ==="
+          grep -iE '/lib/modules/.*(mt79|mt76)' /tmp/rootfs.txt || echo "(无)"
+
+          echo "=== 门禁 3：rootfs 内不得出现 mt_wifi ==="
+          if grep -qiE 'mt_wifi|mt-wifi' /tmp/rootfs.txt; then
+            echo "::error::rootfs 中出现 mt_wifi 路径"
+            grep -iE 'mt_wifi|mt-wifi' /tmp/rootfs.txt
+            exit 1
+          fi
+          echo "通过"
+
+          echo "=== 参考信息：WOCPU 字符串（mt7986_wo_* 是 mt76 自带 WED 固件，不算闭源驱动）==="
+          if strings "$OUT"/*sysupgrade.bin | grep -qi 'WOCPU'; then
+            echo "命中 WOCPU，仅记录："
+            strings "$OUT"/*sysupgrade.bin | grep -i 'WOCPU' | head -5 || true
+          else
+            echo "未命中"
+          fi
           {
             echo "## 构建产物"
             echo '```'
