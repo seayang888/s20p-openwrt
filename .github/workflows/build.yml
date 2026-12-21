@@ -23,7 +23,7 @@ env:
   TARGET: mediatek
   SUBTARGET: filogic
   PROFILE: clx_s20p
-  ROOTFS_PARTSIZE: '2048'
+  ROOTFS_PARTSIZE: '4096'
 
 jobs:
   build:
@@ -129,11 +129,13 @@ jobs:
           cd openwrt
           OUT="bin/targets/$TARGET/$SUBTARGET"
           ls -lh "$OUT"
-          ( cd "$OUT" && sha256sum *.bin *.itb 2>/dev/null ) | tee /tmp/SHA256SUMS
-          if strings "$OUT"/*.itb 2>/dev/null | grep -qi "WOCPU"; then
+          ( cd "$OUT" && sha256sum *.bin 2>/dev/null ) | tee /tmp/SHA256SUMS
+          if strings "$OUT"/*.bin 2>/dev/null | grep -qi "WOCPU"; then
             echo "::error::产物中发现 mt_wifi 的 RAM code（WOCPU）"
             exit 1
           fi
+          echo "--- sysupgrade.bin 内的 tar 成员 ---"
+          tar tf "$OUT"/*sysupgrade.bin 2>/dev/null || echo "(非 tar?)"
           {
             echo "## 构建产物"
             echo '```'
@@ -148,8 +150,7 @@ jobs:
         with:
           name: clx-s20p-${{ github.run_number }}
           path: |
-            openwrt/bin/targets/mediatek/filogic/*.itb
-            openwrt/bin/targets/mediatek/filogic/*.bin
+            openwrt/bin/targets/mediatek/filogic/*sysupgrade.bin
             openwrt/bin/targets/mediatek/filogic/*.manifest
             openwrt/bin/targets/mediatek/filogic/sha256sums
           if-no-files-found: error

@@ -1,97 +1,112 @@
 # s20p-openwrt
 
-CLX-S20P（MT7986A / 2GB DDR4 / 128GB eMMC / 双 2.5G）的 **OpenWrt 叠加仓**。
+CLX-S20P（MT7986A / 2GB DDR4 / 128GB eMMC / 双 2.5G + 5 口千兆 / M.2 / AX6000）的 **OpenWrt 叠加仓**。
 
-本仓不含 OpenWrt 源码，只放"让它认识这块板子"所需的几个文件。CI 在构建时按固定提交克隆 `openwrt/openwrt`，把本仓内容叠上去再编译。
+本仓不含 OpenWrt 源码，只放"让它认识这块板子"所需的几个文本文件。CI 在构建时按固定提交克隆 `openwrt/openwrt`，把本仓内容叠上去再编译。
 
 ## 为什么不用 fork
 
 - 上游更新只需要改 `OPENWRT_REF` 一个变量，不用 merge
-- 本仓只有 4 个文件，改动面一目了然
-- fork 一个 1.5GB 的仓来放 4 个文件，审计成本反而更高
+- 本仓只有几个文本文件，改动面一目了然
+- fork 一个 1.5GB 的仓来放几个文件，审计成本反而更高
 
 ## 结构
 
 ```
-├── .github/workflows/build.yml   # 构建流程
+├── .github/workflows/build.yml        # 构建流程
 ├── dts/
-│   ├── mt7986a-clx-s20-common.dtsi   # 板级公共部分（eMMC/交换机/2.5G PHY/无线）
-│   └── mt7986a-clx-s20p.dts          # S20P 差异部分
+│   ├── mt7986a-clx-s20-common.dtsi    # 板级公共部分（eMMC/交换机/2.5G PHY/无线）
+│   └── mt7986a-clx-s20p.dts           # S20P 差异部分
 ├── patch/
-│   └── 0001-filogic-add-clx-s20p.patch   # 在 filogic.mk 里追加设备定义
+│   └── 0001-filogic-add-clx-s20p.patch    # 在 filogic.mk 里追加设备定义
 └── README.md
 ```
 
 DTS 来自 `chasey-dev/immortalwrt-mt798x-rebase` 的 `25.12` 分支 `target/linux/mediatek/dts-ext/`，
-本身是纯文本、可审计，不含任何二进制。
+纯文本、可审计，不含二进制。
 
 ## 无线走开源 mt76，不是闭源 mt_wifi
 
-设备定义里用的是 `kmod-mt7915e` + `kmod-mt7986-firmware`，与官方 `jdcloud_re-cp-03`
-等 MT7986 eMMC 机型一致。
+设备定义用 `kmod-mt7915e` + `kmod-mt7986-firmware`，与官方 `jdcloud_re-cp-03` 等 MT7986 eMMC 机型一致。
 
-MT7986 在 mt76 里位于 **`mt7915` 模块**下（mt76 没有单独的 `mt7986/` 目录），
-其中 `mt7915/eeprom.h` 定义：
+MT7986 在 mt76 里位于 **`mt7915` 模块**下（mt76 没有独立的 `mt7986/` 目录），
+`mt7915/eeprom.h` 中定义 `MT7975_DUAL_ADIE = 0xd`，本机实测 `sku:0xd, ADIE=MT7975`，
+即双片 MT7975，mt76 原生命中，配套固件 `mt7986_eeprom_mt7975_dual.bin` /
+`mt7986_rom_patch_mt7975.bin` / `mt7986_wm_mt7975.bin` 都在固件目录里。
 
-```c
-MT7975_DUAL_ADIE = 0xd,
+构建流程有硬断言：`.config` 或产物里一旦出现 `mt_wifi` / `WOCPU`，立即失败。
+
+## 产物
+
+`sysupgrade.bin` —— 一个 ustar tar，两个成员：
+
+```
+sysupgrade-mediatek_filogic/
+├── kernel     FIT（kernel + DTB，bootargs 来自 DTB 的 chosen）
+└── root       squashfs
 ```
 
-本机实测 `sku:0xd, ADIE=MT7975`，即双片 MT7975 配置，mt76 原生支持，
-并有配套的 `mt7986_eeprom_mt7975_dual.bin` / `mt7986_rom_patch_mt7975.bin` / `mt7986_wm_mt7975.bin`。
+这是原厂 `sysupgrade` 认的格式，也是 OpenWrt 里 118 个设备在用的标准写法
+（`IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata`）。
 
-构建流程中有一条硬性断言：`.config` 或产物里一旦出现 `mt_wifi` / `WOCPU`，构建立即失败。
+## 本机启动链（实测）
+
+| 环节 | 证据 |
+|---|---|
+| U-Boot 版本 | `/proc/device-tree/chosen/u-boot,version` = `2022.10` |
+| 引导配置 | `chosen/u-boot,bootconf` = `config-1` |
+| p4 是 FIT | p4 首 4 字节 `d0 0d fe ed`，描述串 `ARM64 OpenWrt FIT` |
+| bootargs 来源 | FIT 内 DTB 的 `/chosen/bootargs` |
+| 启动参数 | `root=PARTLABEL=rootfs rootwait rootfstype=squashfs,f2fs` |
+| 分区查找 | `/lib/upgrade/mmc.sh`：`blkid -t PARTLABEL=kernel` / `PARTLABEL=rootfs` |
+| overlay | rootfs 分区内、squashfs 之后按 64KiB 对齐处建 f2fs（即 `loop0`） |
+
+结论：**U-Boot 按分区标签找 `kernel` 和 `rootfs`**，`bootargs` 来自 FIT 里的 DTB。
+所以只要保持这两个标签和 `chosen/bootargs` 不变，原厂 U-Boot 一行都不用改。
+
+## 分区表方案
+
+**p1–p4 一个字节都不能动**，只扩 p5、后移 p6。
+
+| 分区 | label | 起始扇区 | 大小 | 处理 |
+|---|---|---|---|---|
+| p1 | ubootenv | 8192 | 512 KiB | 不动 |
+| p2 | factory（e2p 校准） | 9216 | 2 MiB | **绝对不动** |
+| p3 | fip（U-Boot） | 13312 | 2 MiB | 不动 |
+| p4 | kernel | 17408 | 32 MiB | 不动 |
+| p5 | rootfs | 82944 | 256 M → **4096 M** | 同起点，向后扩 |
+| p6 | storage | 607232 → **8471552** | 剩余 ≈110 GiB | 起点后移，重建 |
+
+### 为什么不能用官方 `mt798x-gpt emmc`
+
+官方布局把 fip 放在 6.5–10.5 MiB、recovery 放在 12–44 MiB、production 从 64 MiB 起。
+而本机 p4（`kernel`）起点是 8.5 MiB —— **正好落在官方 fip 的中间**。
+刷那张表会覆盖 fip，机器无法从 eMMC 启动。所以本项目的设备定义里**不产出 gpt.bin**。
+
+### 扩 p5 的代价
+
+分区起点移动会让该分区里的文件系统失效（超级块固定在分区偏移 0）。
+所以 p6 无法"平移"，只能重建：原来 83.7 GiB 的 PCDN 缓存（`docker/`、`watcher_data/`）会丢失。
+刷机前把 `aes_key`、`unique_id`、`work.conf`、`worktask.conf`、`work_service.ipk` 拷出来即可，
+这几个文件加起来不到 40 KiB。
 
 ## 构建
 
 Actions 页面手动触发，或向 `main` 推送改动。
-
-产物：
-
-| 文件 | 用途 |
-|---|---|
-| `sysupgrade.itb` | 系统镜像（FIT，含内核与 rootfs） |
-| `gpt.bin` | 官方 `mt798x-gpt` 生成的分区表 |
-
-CI 会把 sha256 打到 job summary，并上传 artifact。
-
-## 分区表说明
-
-`gpt.bin` 由 OpenWrt 官方 `Build/mt798x-gpt` 生成，布局：
-
-| 分区 | 偏移 | 大小 |
-|---|---|---|
-| ubootenv | 4M | 512K |
-| **factory** | **4608k（扇区 9216）** | 2M |
-| fip | 6656k（扇区 13312） | 4M |
-| recovery | 12M | 32M |
-| production | 64M | `ROOTFS_PARTSIZE`（=2048M） |
-
-**factory 与 fip 的起始偏移和原厂完全一致**，所以 e2p 校准数据不会被移动、仍可读取。
-
-与第三方那份 `GPT_EMMC-clx_s20l&s20p-rootfs2048M-all.bin` 相比，官方生成器不会出现
-`alternate_lba` 指向自身的问题，且不依赖任何人的二进制。
-
-> 注意：`production` 从 64M 开始，而原厂 `permanent_config` 从扇区 607232（≈296M）开始
-> 之前的区域会被覆盖。刷机前务必先备份该分区里的 `aes_key`、`unique_id`、`work.conf` 等文件。
 
 ## 升级 OpenWrt
 
 1. 查上游新提交：`git ls-remote https://github.com/openwrt/openwrt.git refs/heads/openwrt-25.12`
 2. 改 `build.yml` 里的 `OPENWRT_REF`
 3. 推送，等 CI
-4. 如果 `git apply` 报冲突，说明 `filogic.mk` 有改动 —— 手动调整 patch 的上下文行即可（只涉及插入位置附近几行）
+4. `git apply` 若报冲突，说明 `filogic.mk` 上下文变了，手动调整 patch 的上下文行（只涉及插入位置附近几行）
 
-## 首次刷机前置检查（必做）
+## 刷机顺序
 
-原厂是 `kernel`（32M，扇区 17408）+ `rootfs`（256M，扇区 82944）的分离布局，
-而官方 mt798x emmc 布局是单个 `production` 分区（64M 起）。
+0. **先备份** p1、p2（factory）、p3（fip）三个分区，以及 p6 里那几个小文件
+1. 改分区表（p5 扩到 4096M，p6 后移），主表 + 备表都要重写
+2. 重启，确认内核认到新的 `mmcblk0p5` / `mmcblk0p6`
+3. 把 `sysupgrade.bin` 放到设备上，用原厂 sysupgrade 刷（它会写 p4/p5 并重建 f2fs overlay）
+4. 起不来就走 UART（TTL 115200）恢复
 
-**两套布局不兼容，不能"只刷 sysupgrade、保留原分区表"。** 刷机前必须确认：
-
-1. 读出 U-Boot 环境变量，确认 `bootcmd` 实际从哪个分区/偏移加载 FIT
-2. 确认现有 fip 是否为 gptfix 版本（副 GPT 指向错误的版本不能配合新 GPT）
-3. 备份：p1（u-boot-env）、p2（factory）、p3（fip）、p6 里的关键文件
-4. 备一条 UART（TTL）恢复路径
-
-顺序建议：先备份 → 再刷 `gpt.bin` → 再写 `sysupgrade.itb` → 每次操作后 `gpt verify`。
+> 刷机前必须准备好 TTL 接线。这是唯一一次不可逆操作。
