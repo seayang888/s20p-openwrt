@@ -1,0 +1,18 @@
+--- a/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
++++ b/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
+@@ -175,6 +175,7 @@
+ 	acer,vero-w6m|\
+ 	airpi,ap3000m|\
+ 	arcadyan,mozart|\
++	clx,s20p|\
+ 	glinet,gl-mt2500|\
+ 	glinet,gl-mt2500-airoha|\
+ 	glinet,gl-mt6000|\
+@@ -450,6 +451,7 @@
+ 	acer,vero-w6m|\
+ 	airpi,ap3000m|\
+ 	arcadyan,mozart|\
++	clx,s20p|\
+ 	glinet,gl-mt2500|\
+ 	glinet,gl-mt2500-airoha|\
+ 	glinet,gl-mt6000|\

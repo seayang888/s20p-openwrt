@@ -77,7 +77,12 @@ jobs:
                 ../dts/mt7986a-clx-s20p.dts \
                 target/linux/mediatek/dts/
           git apply --verbose ../patch/0001-filogic-add-clx-s20p.patch
+          git apply --verbose ../patch/0002-filogic-s20p-emmc-upgrade.patch
           grep -n "Device/clx_s20p" target/linux/mediatek/image/filogic.mk
+          echo "--- platform.sh 中 clx,s20p 出现次数（应为 2：do_upgrade + copy_config）---"
+          grep -n 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
+          [ "$(grep -c 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh)" = "2" ] \
+            || { echo "::error::platform.sh 补丁未正确落地"; exit 1; }
 
       - name: 更新 feeds
         run: |
@@ -150,15 +155,32 @@ jobs:
             || { echo "::error::manifest 缺 kmod-mt7986-firmware"; exit 1; }
           echo "通过"
 
+          TARBIN=$(ls "$OUT"/*sysupgrade.bin)
           echo "=== sysupgrade.bin 内的 tar 成员 ==="
-          tar tvf "$OUT"/*sysupgrade.bin || echo "(tar 解析有警告，忽略)"
-          tar tf "$OUT"/*sysupgrade.bin || true
+          tar tvf "$TARBIN" || true
+          tar tf "$TARBIN" > /tmp/tarlist.txt || true
+          cat /tmp/tarlist.txt
+          echo "--- board 目录 ---"
+          grep -E '^sysupgrade-[^/]+/$' /tmp/tarlist.txt || echo "(无 board 目录，扁平布局)"
+
+          KERNEL_MEMBER=$(grep -E '(^|/)kernel$' /tmp/tarlist.txt | head -1 || true)
+          ROOT_MEMBER=$(grep -E '(^|/)root$' /tmp/tarlist.txt | head -1 || true)
+          echo "kernel 成员 = [$KERNEL_MEMBER]"
+          echo "root   成员 = [$ROOT_MEMBER]"
+          [ -n "$KERNEL_MEMBER" ] || { echo "::error::tar 中找不到 kernel 成员"; exit 1; }
+          [ -n "$ROOT_MEMBER" ] || { echo "::error::tar 中找不到 root 成员"; exit 1; }
 
           echo "=== 解出 root 并列出真实文件系统 ==="
           rm -rf /tmp/su && mkdir -p /tmp/su
-          tar xf "$OUT"/*sysupgrade.bin -C /tmp/su root
-          ls -lh /tmp/su/root
-          unsquashfs -l /tmp/su/root > /tmp/rootfs.txt
+          tar xf "$TARBIN" -C /tmp/su "$ROOT_MEMBER"
+          ROOTFS_FILE="/tmp/su/$ROOT_MEMBER"
+          ls -lh "$ROOTFS_FILE"
+          SZ=$(stat -c%s "$ROOTFS_FILE")
+          LIMIT=$(( 4096 * 1024 * 1024 ))
+          echo "rootfs 字节数：$SZ ；4096MiB 分区 = $LIMIT"
+          [ "$SZ" -lt "$LIMIT" ] || { echo "::error::rootfs 超出 4096MiB 分区容量"; exit 1; }
+          file "$ROOTFS_FILE" || true
+          unsquashfs -l "$ROOTFS_FILE" > /tmp/rootfs.txt
           echo "文件总数：$(wc -l < /tmp/rootfs.txt)"
 
           echo "=== /lib/firmware 内容 ==="
