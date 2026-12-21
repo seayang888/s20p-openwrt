@@ -1,0 +1,148 @@
+name: build-clx-s20p
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'dts/**'
+      - 'patch/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  OPENWRT_REPO: https://github.com/openwrt/openwrt.git
+  # 固定到 openwrt-25.12 分支的具体提交（v25.12.7），升级时只改这一行
+  OPENWRT_REF: 28b2ec11ef18b9db015c31c58c1f1b9693b3ed73
+  TARGET: mediatek
+  SUBTARGET: filogic
+  PROFILE: clx_s20p
+  ROOTFS_PARTSIZE: '2048'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: 释放磁盘空间
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: false
+          swap-storage: false
+
+      - name: 检出叠加仓
+        uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            python3 python3-setuptools python3-dev rsync unzip zlib1g-dev \
+            file wget swig time ccache
+
+      - name: ccache 缓存
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ env.OPENWRT_REF }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ env.OPENWRT_REF }}-
+
+      - name: 克隆 OpenWrt（固定提交）
+        run: |
+          git init openwrt
+          cd openwrt
+          git remote add origin "$OPENWRT_REPO"
+          git fetch --depth 1 origin "$OPENWRT_REF"
+          git checkout --detach FETCH_HEAD
+          echo "实际提交：$(git rev-parse HEAD)"
+          git log -1 --format='%H %ad %s'
+
+      - name: 叠加 DTS 与设备定义
+        run: |
+          cd openwrt
+          cp -v ../dts/mt7986a-clx-s20-common.dtsi \
+                ../dts/mt7986a-clx-s20p.dts \
+                target/linux/mediatek/dts/
+          git apply --verbose ../patch/0001-filogic-add-clx-s20p.patch
+          grep -n "Device/clx_s20p" target/linux/mediatek/image/filogic.mk
+
+      - name: 更新 feeds
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 生成配置
+        run: |
+          cd openwrt
+          cat > .config <<EOF
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_MULTI_PROFILE=y
+          CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_clx_s20p=y
+          CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE
+          CONFIG_CCACHE=y
+          EOF
+          make defconfig
+
+      - name: 断言走开源 mt76
+        run: |
+          cd openwrt
+          if grep -ri "mt_wifi" .config; then
+            echo "::error::配置里出现 mt_wifi（闭源驱动），中止"
+            exit 1
+          fi
+          grep -q "^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_clx_s20p=y" .config \
+            || { echo "::error::设备 clx_s20p 未生效"; exit 1; }
+          grep -qE "^CONFIG_MT7915E=(y|m)" .config \
+            || { echo "::error::mt76 的 MT7915E 未启用"; exit 1; }
+          echo "OK：开源 mt76 路线确认"
+
+      - name: 下载源码包
+        run: cd openwrt && make -j"$(( $(nproc) + 1 ))" download V=s
+
+      - name: 编译
+        run: cd openwrt && make -j"$(( $(nproc) + 1 ))" V=s
+
+      - name: 收集产物与校验
+        run: |
+          cd openwrt
+          OUT="bin/targets/$TARGET/$SUBTARGET"
+          ls -lh "$OUT"
+          ( cd "$OUT" && sha256sum *.bin *.itb 2>/dev/null ) | tee /tmp/SHA256SUMS
+          if strings "$OUT"/*.itb 2>/dev/null | grep -qi "WOCPU"; then
+            echo "::error::产物中发现 mt_wifi 的 RAM code（WOCPU）"
+            exit 1
+          fi
+          {
+            echo "## 构建产物"
+            echo '```'
+            cat /tmp/SHA256SUMS
+            echo '```'
+            echo "- OpenWrt 提交：\`$OPENWRT_REF\`"
+            echo "- ROOTFS_PARTSIZE：$ROOTFS_PARTSIZE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: clx-s20p-${{ github.run_number }}
+          path: |
+            openwrt/bin/targets/mediatek/filogic/*.itb
+            openwrt/bin/targets/mediatek/filogic/*.bin
+            openwrt/bin/targets/mediatek/filogic/*.manifest
+            openwrt/bin/targets/mediatek/filogic/sha256sums
+          if-no-files-found: error

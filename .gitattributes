@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.patch text eol=lf
+*.dts text eol=lf
+*.dtsi text eol=lf
+*.yml text eol=lf
