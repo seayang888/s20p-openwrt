@@ -218,6 +218,10 @@ jobs:
           name: clx-s20p-${{ github.run_number }}
           path: |
             openwrt/bin/targets/mediatek/filogic/*sysupgrade.bin
+            openwrt/bin/targets/mediatek/filogic/*initramfs-kernel.bin
             openwrt/bin/targets/mediatek/filogic/*.manifest
             openwrt/bin/targets/mediatek/filogic/sha256sums
+            openwrt/bin/targets/mediatek/filogic/profiles.json
+            openwrt/bin/targets/mediatek/filogic/*.buildinfo
+            openwrt/bin/targets/mediatek/filogic/mt79*-ram-*-bl2.bin
           if-no-files-found: error
