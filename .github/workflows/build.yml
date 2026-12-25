@@ -7,10 +7,9 @@ on:
     paths:
       - 'dts/**'
       - 'patch/**'
-      - '.github/workflows/build.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}
@@ -225,3 +224,20 @@ jobs:
             openwrt/bin/targets/mediatek/filogic/*.buildinfo
             openwrt/bin/targets/mediatek/filogic/mt79*-ram-*-bl2.bin
           if-no-files-found: error
+
+      - name: 发布 Release（内存验证包 + sysupgrade）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT="openwrt/bin/targets/$TARGET/$SUBTARGET"
+          tag="clx-s20p-openwrt-r${GITHUB_RUN_NUMBER}"
+          mkdir -p dist
+          cp "$OUT"/*initramfs-kernel.bin "$OUT"/*sysupgrade.bin "$OUT"/*.manifest "$OUT"/sha256sums dist/
+          (cd dist && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          notes="CLX-S20P（MT7986A）OpenWrt 25.12.7 构建产物，开源 mt76 驱动，ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}。内存验证包为 initramfs-kernel.bin（RAM 启动验证，不写 eMMC），刷机固件为 squashfs-sysupgrade.bin。源码：${GITHUB_SHA}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --title "CLX-S20P OpenWrt 25.12.7 · r${GITHUB_RUN_NUMBER}" --notes "$notes"
+          fi
