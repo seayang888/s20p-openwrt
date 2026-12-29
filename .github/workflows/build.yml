@@ -99,6 +99,10 @@ jobs:
           CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_clx_s20p=y
           CONFIG_TARGET_ROOTFS_PARTSIZE=$ROOTFS_PARTSIZE
           CONFIG_CCACHE=y
+          # ---- LuCI Web 管理界面（uhttpd + luci）----
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_uhttpd=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           # ---- 常用 kmod 预装（USB/存储/文件系统）----
           CONFIG_PACKAGE_kmod-usb3=y
           CONFIG_PACKAGE_kmod-usb-storage=y
@@ -210,6 +214,8 @@ jobs:
             || { echo "::error::mt76 的 kmod-mt7915e 未启用"; exit 1; }
           grep -qE "^CONFIG_PACKAGE_kmod-mt7986-firmware=[ym]" .config \
             || { echo "::error::mt7986 无线固件包未启用"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci=y' .config || { echo "::error::LuCI 未启用（Web 会打不开）"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_uhttpd=y' .config || { echo "::error::uhttpd 未启用（Web 会打不开）"; exit 1; }
           echo "--- 预装 kmod 数（CONFIG_PACKAGE_kmod-*=y）---"
           grep '^CONFIG_PACKAGE_kmod-.*=y' .config | sort | tee /tmp/kmods-selected.txt
           echo "合计：$(wc -l < /tmp/kmods-selected.txt)"
