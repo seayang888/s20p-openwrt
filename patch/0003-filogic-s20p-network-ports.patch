@@ -1,0 +1,14 @@
+diff --git a/target/linux/mediatek/filogic/base-files/etc/board.d/02_network b/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+index e5a6a32..fb2a217 100644
+--- a/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
++++ b/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+@@ -234,6 +234,9 @@ mediatek_setup_interfaces()
+ 	zyxel,wx5600-t0-ubootmod)
+ 		ucidef_set_interface_lan "lan1 lan2"
+ 		;;
++	clx,s20p)
++		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4 lan5 lan6" eth1
++		;;
+ 	*)
+ 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" wan
+ 		;;

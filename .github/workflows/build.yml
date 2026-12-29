@@ -77,7 +77,12 @@ jobs:
                 target/linux/mediatek/dts/
           git apply --verbose ../patch/0001-filogic-add-clx-s20p.patch
           git apply --verbose ../patch/0002-filogic-s20p-emmc-upgrade.patch
+          git apply --verbose ../patch/0003-filogic-s20p-network-ports.patch
           grep -n "Device/clx_s20p" target/linux/mediatek/image/filogic.mk
+          echo "--- 02_network 中 clx,s20p 映射 ---"
+          grep -n -A2 'clx,s20p)' target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+          grep -q 'lan1 lan2 lan3 lan4 lan5 lan6" eth1' target/linux/mediatek/filogic/base-files/etc/board.d/02_network \
+            || { echo "::error::02_network 端口映射补丁未落地"; exit 1; }
           echo "--- platform.sh 中 clx,s20p 出现次数（应为 2：do_upgrade + copy_config）---"
           grep -n 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
           [ "$(grep -c 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh)" = "2" ] \
