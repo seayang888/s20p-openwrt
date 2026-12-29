@@ -2,6 +2,8 @@
 
 CLX-S20P（MT7986A / 2GB DDR4 / 128GB eMMC / 双 2.5G + 5 口千兆 / M.2 / AX6000）的 **OpenWrt 叠加仓**。
 
+> **详细刷机教程见 [FLASHING.md](FLASHING.md)**（从原厂备份、刷 U-Boot/GPT，到 U-Boot 网页/LuCI/命令行刷固件与排障）。
+
 本仓不含 OpenWrt 源码，只放"让它认识这块板子"所需的几个文本文件。CI 在构建时按固定提交克隆 `openwrt/openwrt`，把本仓内容叠上去再编译。
 
 ## 为什么不用 fork
@@ -101,12 +103,14 @@ Actions 页面手动触发，或向 `main` 推送改动。
 3. 推送，等 CI
 4. `git apply` 若报冲突，说明 `filogic.mk` 上下文变了，手动调整 patch 的上下文行（只涉及插入位置附近几行）
 
-## 刷机顺序
+## 刷机教程
 
-0. **先备份** p1、p2（factory）、p3（fip）三个分区，以及 p6 里那几个小文件
-1. 改分区表（p5 扩到 4096M，p6 后移），主表 + 备表都要重写
-2. 重启，确认内核认到新的 `mmcblk0p5` / `mmcblk0p6`
-3. 把 `sysupgrade.bin` 放到设备上，用原厂 sysupgrade 刷（它会写 p4/p5 并重建 f2fs overlay）
-4. 起不来就走 UART（TTL 115200）恢复
+详见 **[FLASHING.md](FLASHING.md)**。简要流程：
 
-> 刷机前必须准备好 TTL 接线。这是唯一一次不可逆操作。
+1. **先备份** 原厂 p1–p5、GPT、BL2 与 `/permanent_config` 关键文件到电脑。
+2. 在 SSH 中把 `s20p-uboot` Release 的 FIP 写入 p3（核对分区与 SHA-256，回读一致）。
+3. 断电按住 Reset 上电 6 秒进入 U-Boot 网页 `http://192.168.1.1`。
+4. 先上传 `GPT-clx-s20p-4096M-uboot-34s.bin`（4G rootfs），再上传 `sysupgrade.bin`。
+5. 重启后访问 `http://192.168.8.1`，默认 `root` / `password`。
+
+> 原厂 U-Boot 没有本项目网页救援界面；首次迁移必须先按 `s20p-uboot` 仓库的 [FLASHING.md](https://github.com/seayang888/s20p-uboot/blob/clx-s20p/FLASHING.md) 写 FIP。后续升级只需在 U-Boot 网页或 LuCI 上传 sysupgrade，不再需要重刷 GPT/FIP。
