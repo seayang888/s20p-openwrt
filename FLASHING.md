@@ -7,6 +7,16 @@
 > <https://github.com/seayang888/s20p-uboot/blob/clx-s20p/FLASHING.md>
 > 刷好本项目的 U-Boot 和 4G GPT 之后，后续升级只需要看本教程。
 
+### 首次迁移需要的 U-Boot / GPT 下载地址
+
+- **U-Boot FIP（v1.2）**：<https://github.com/seayang888/s20p-uboot/releases/download/v1.2/fip-mt7986_clx_s20_SP2-Yuzhii-dhcpd_md5-350363906ce94377f9af8791311ae901.bin>
+- **4G GPT 分区表（v1.2，固定文件名）**：<https://github.com/seayang888/s20p-uboot/releases/download/v1.2/GPT-clx-s20p-4096M-uboot-34s.bin>
+  - 最新版固定链接：<https://github.com/seayang888/s20p-uboot/releases/latest/download/GPT-clx-s20p-4096M-uboot-34s.bin>
+- **U-Boot 仓库 Releases**：<https://github.com/seayang888/s20p-uboot/releases>
+- **OpenWrt 固件 Releases**：<https://github.com/seayang888/s20p-openwrt/releases>
+
+> 如果 s20p-uboot 已发布比 v1.2 更新的版本，FIP 文件名中的 md5 会变化，请到 Releases 页面下载最新附件；GPT 文件名固定，可直接使用上面的 latest 链接。
+
 ---
 
 ## 1. 固件特点与默认值
@@ -43,7 +53,87 @@
 
 ---
 
-## 2. 下载并校验固件
+## 2. 备份原厂固件（首次刷机必做）
+
+如果设备还在原厂 OpenWrt 21.02，**在写 U-Boot / 刷 GPT 之前必须先把原厂分区备份到电脑**。`/tmp` 是内存盘，重启后备份会消失，不能只留在设备里。
+
+### 2.1 登录原厂系统
+
+原厂默认地址一般是 `192.168.8.1`。如果 SSH 22 端口进不去，先 Telnet 登录并开启 Dropbear：
+
+```sh
+telnet 192.168.8.1
+```
+
+```sh
+uci set dropbear.@dropbear[0].enable='1'
+uci commit dropbear
+/etc/init.d/dropbear restart
+```
+
+然后从电脑 SSH 登录：
+
+```bash
+ssh root@192.168.8.1
+```
+
+### 2.2 在设备上备份 p1–p5、GPT、BL2 和 permanent_config
+
+建议逐条执行并检查没有报错、`/tmp` 空间足够：
+
+```sh
+mkdir -p /tmp/s20p-backup
+cd /tmp/s20p-backup
+
+# 原厂 p1-p5 分区
+dd if=/dev/mmcblk0p1 of=mmcblk0p1_uboot-env.bin bs=1M conv=fsync
+dd if=/dev/mmcblk0p2 of=mmcblk0p2_factory.bin bs=1M conv=fsync
+dd if=/dev/mmcblk0p3 of=mmcblk0p3_fip.bin bs=1M conv=fsync
+dd if=/dev/mmcblk0p4 of=mmcblk0p4_kernel.bin bs=1M conv=fsync
+dd if=/dev/mmcblk0p5 of=mmcblk0p5_rootfs.bin bs=1M conv=fsync
+
+# 原厂 GPT（前 34 扇区：PMBR + 主 GPT + 分区表）
+dd if=/dev/mmcblk0 of=mmcblk0_gpt.bin bs=512 count=34 conv=fsync
+
+# BL2（只备份，不要重写）
+dd if=/dev/mmcblk0boot0 of=mmcblk0boot0_bl2.bin bs=1M conv=fsync
+
+# permanent_config 关键配置/缓存（太大时至少拷出小文件，例如 aes_key、unique_id、work*.conf 等）
+if [ -d /permanent_config ]; then
+  tar -czf permanent_config.tar.gz -C /permanent_config . 2>/dev/null || true
+fi
+
+sha256sum * > SHA256SUMS
+sync
+ls -lh
+```
+
+> 说明：
+> - `mmcblk0p5_rootfs.bin` 约 256MB；`/tmp` 是 tmpfs，本机 2GB 内存一般够用，但请先 `df -h /tmp` 确认空间。
+> - `mmcblk0p2_factory.bin` 是每台机器独有的 e2p 校准数据，**绝不能丢、也绝不能写别人的备份**。
+> - 后续刷 4G GPT 会重建 p6，原 p6 里的 PCDN 缓存会丢失，所以 `/permanent_config` 里需要保留的小文件务必先备份。
+
+### 2.3 把备份拷到电脑并校验
+
+必须在重启前完成。Linux / macOS / WSL 可用：
+
+```bash
+mkdir -p s20p-backup
+for f in mmcblk0p1_uboot-env.bin mmcblk0p2_factory.bin mmcblk0p3_fip.bin \
+         mmcblk0p4_kernel.bin mmcblk0p5_rootfs.bin mmcblk0_gpt.bin \
+         mmcblk0boot0_bl2.bin permanent_config.tar.gz SHA256SUMS; do
+  ssh root@192.168.8.1 "cat /tmp/s20p-backup/$f" > "s20p-backup/$f"
+done
+cd s20p-backup && sha256sum -c SHA256SUMS
+```
+
+Windows 请使用二进制安全方式（如 `scp -O` 或 paramiko）拉取，不要在 PowerShell 里用文本重定向写二进制；拷完后重新计算 SHA-256 与设备端 `SHA256SUMS` 比对。
+
+> 如果设备已经在运行我们编译的 OpenWrt、只是普通升级，不需要重做以上原厂分区备份；直接用 LuCI 的「备份/升级 → 生成备份」保存配置即可。
+
+---
+
+## 3. 下载并校验固件
 
 打开本仓库 Releases（<https://github.com/seayang888/s20p-openwrt/releases>），下载最新版本：
 
@@ -68,7 +158,7 @@ Get-FileHash .\openwrt-mediatek-filogic-clx_s20p-squashfs-sysupgrade.bin -Algori
 
 ---
 
-## 3. 刷机方式 A：U-Boot 网页刷写（推荐，最稳）
+## 4. 刷机方式 A：U-Boot 网页刷写（推荐，最稳）
 
 适用于：
 - 首次从原厂迁移（先按 U-Boot 仓库教程刷好 FIP 和 4G GPT）；
@@ -96,11 +186,11 @@ Get-FileHash .\openwrt-mediatek-filogic-clx_s20p-squashfs-sysupgrade.bin -Algori
 
 ---
 
-## 4. 刷机方式 B：在现有 OpenWrt 里升级
+## 5. 刷机方式 B：在现有 OpenWrt 里升级
 
 适用于设备已经运行本项目的 OpenWrt（U-Boot 和 4G GPT 已经就位）。
 
-### 4.1 LuCI 网页升级
+### 5.1 LuCI 网页升级
 
 1. 浏览器打开 `http://192.168.8.1`，登录 LuCI。
 2. 进入 **系统 → 备份/升级**（System → Backup / Flash Firmware）。
@@ -110,7 +200,7 @@ Get-FileHash .\openwrt-mediatek-filogic-clx_s20p-squashfs-sysupgrade.bin -Algori
    - **勾选保留配置**：保留当前 IP/密码/无线/网络配置；注意这样**不会应用新固件的默认 IP/密码/主题/无线默认值**。
 5. 点击刷写，等待设备自动重启（约 1–2 分钟），期间不要断电。
 
-### 4.2 SSH 命令行升级
+### 5.2 SSH 命令行升级
 
 先把固件传到设备 `/tmp`：
 
@@ -134,7 +224,7 @@ sysupgrade -n /tmp/sysupgrade.bin
 
 ---
 
-## 5. 首次启动检查清单
+## 6. 首次启动检查清单
 
 启动完成后按顺序检查：
 
@@ -154,7 +244,7 @@ sysupgrade -n /tmp/sysupgrade.bin
 
 ---
 
-## 6. 常见问题排查
+## 7. 常见问题排查
 
 ### 刷完找不到 Web / 进不去 `192.168.8.1`
 
@@ -191,7 +281,7 @@ sysupgrade -n /tmp/sysupgrade.bin
 
 ---
 
-## 7. 从源码构建（可选）
+## 8. 从源码构建（可选）
 
 本仓库不包含 OpenWrt 源码，只叠加设备定义、补丁和 overlay 文件：
 
@@ -204,7 +294,7 @@ sysupgrade -n /tmp/sysupgrade.bin
 
 ---
 
-## 8. 相关仓库
+## 9. 相关仓库
 
 - OpenWrt 固件仓库（本仓库）：<https://github.com/seayang888/s20p-openwrt>
 - U-Boot / FIP / GPT 仓库及首次刷机教程：<https://github.com/seayang888/s20p-uboot/blob/clx-s20p/FLASHING.md>
