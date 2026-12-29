@@ -1,0 +1,24 @@
+{
+	"luci-theme-pulse": {
+		"description": "Grant access to the Pulse theme background manager and overview dashboard",
+		"read": {
+			"ubus": {
+				"luci.pulse_bg": [ "files", "avail" ],
+				"luci.pulse_ov": [ "stats" ],
+				"luci": [ "getCPUUsage", "getCPUInfo", "getOnlineUsers", "getMountPoints" ],
+				"luci-rpc": [ "getDHCPLeases" ],
+				"network.interface": [ "dump" ]
+			},
+			"uci": [ "pulse" ]
+		},
+		"write": {
+			"file": {
+				"/tmp/pulse_bg.tmp": [ "write" ]
+			},
+			"ubus": {
+				"luci.pulse_bg": [ "rename", "remove" ]
+			},
+			"uci": [ "pulse" ]
+		}
+	}
+}

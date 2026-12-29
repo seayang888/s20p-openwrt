@@ -1,0 +1,13 @@
+{
+	"admin/system/pulse-bg": {
+		"title": "壁纸 · Pulse",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"path": "pulse-bg"
+		},
+		"depends": {
+			"acl": [ "luci-theme-pulse" ]
+		}
+	}
+}

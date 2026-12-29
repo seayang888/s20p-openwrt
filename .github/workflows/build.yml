@@ -7,6 +7,7 @@ on:
     paths:
       - 'dts/**'
       - 'patch/**'
+      - 'files/**'
 
 permissions:
   contents: write
@@ -83,6 +84,19 @@ jobs:
           grep -n -A2 'clx,s20p)' target/linux/mediatek/filogic/base-files/etc/board.d/02_network
           grep -q 'lan1 lan2 lan3 lan4 lan5 lan6" eth1' target/linux/mediatek/filogic/base-files/etc/board.d/02_network \
             || { echo "::error::02_network 端口映射补丁未落地"; exit 1; }
+
+          echo "--- 叠加自定义文件（Pulse 主题 + 默认配置）---"
+          mkdir -p files
+          cp -a ../files/. files/
+          chmod 0755 files/etc/uci-defaults/* files/usr/libexec/rpcd/*
+          find files -type f | sort
+          test -f files/www/luci-static/pulse/cascade.css || { echo "::error::缺 Pulse cascade.css"; exit 1; }
+          test -f files/usr/share/ucode/luci/template/themes/pulse/header.ut || { echo "::error::缺 Pulse ucode 模板"; exit 1; }
+          test -f files/etc/uci-defaults/80-luci-theme-pulse || { echo "::error::缺 Pulse 主题注册脚本"; exit 1; }
+          test -f files/etc/uci-defaults/99-s20p-defaults || { echo "::error::缺 S20P 默认配置脚本"; exit 1; }
+          grep -q '192.168.8.1' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认 IP 未配置"; exit 1; }
+          grep -q 's20proot' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认密码未配置"; exit 1; }
+          grep -q 'luci-static/pulse' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认主题未配置"; exit 1; }
           echo "--- platform.sh 中 clx,s20p 出现次数（应为 2：do_upgrade + copy_config）---"
           grep -n 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
           [ "$(grep -c 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh)" = "2" ] \
@@ -339,7 +353,7 @@ jobs:
           mkdir -p dist
           cp "$OUT"/*initramfs-kernel.bin "$OUT"/*sysupgrade.bin "$OUT"/*.manifest "$OUT"/sha256sums dist/
           (cd dist && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          notes="CLX-S20P（MT7986A）OpenWrt 25.12.7 构建产物，开源 mt76 驱动，ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}。内存验证包为 initramfs-kernel.bin（RAM 启动验证，不写 eMMC），刷机固件为 squashfs-sysupgrade.bin。源码：${GITHUB_SHA}"
+          notes="CLX-S20P（MT7986A）OpenWrt 25.12.7 构建产物，开源 mt76 驱动，ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}，预装 86 个常用 kmod + LuCI + Pulse 默认主题；默认 LAN IP 192.168.8.1，默认登录密码 password，默认开启 2.4G/5G 无线。内存验证包为 initramfs-kernel.bin（RAM 启动验证，不写 eMMC），刷机固件为 squashfs-sysupgrade.bin。源码：${GITHUB_SHA}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else

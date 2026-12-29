@@ -1,0 +1,154 @@
+#!/bin/sh
+# ---------------------------------------------------------------------------
+# LuCI Pulse theme - 壁纸图库管理
+#
+#   上传：浏览器 ui.uploadFile('/tmp/pulse_bg.tmp') 先落到固定临时名，
+#         再由 rename 校验后搬进图库目录。不让浏览器直接写 /www。
+#   删除：只删图库目录里的普通文件，不跟符号链接，不删目录。
+#
+# 图库：/www/luci-static/pulse/bg/
+# ---------------------------------------------------------------------------
+. /usr/share/libubox/jshn.sh
+
+BG_DIR="/www/luci-static/pulse/bg"
+TMP="/tmp/pulse_bg.tmp"
+MAX_BYTES=8388608
+MIN_BYTES=1024
+EXTS="jpg jpeg png gif webp"
+
+result() { printf '{ "result": %s }\n' "$1"; }
+
+# 危险文件名返回 0（拒绝）
+bad_name() {
+	case "$1" in
+		""|"."|"..") return 0 ;;
+		*/*|*\\*|*'"'*|*"'"*|*'<'*|*'>'*|*'&'*|*'?'*|*'#'*|*'%'*|*';'*|*'|'*|*'$'*|*'`'*|*' '*)
+			return 0 ;;
+	esac
+	[ "${#1}" -le 64 ] || return 0
+	printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]' && return 0
+	return 1
+}
+
+lower_ext() { printf '%s' "${1##*.}" | tr 'A-Z' 'a-z'; }
+
+good_ext() {
+	case " $EXTS " in
+		*" $1 "*) return 0 ;;
+	esac
+	return 1
+}
+
+# 认魔数，防止把非图片改名成 .webp 塞进来（busybox 没有 od，用 hexdump）
+magic_ok() {
+	command -v hexdump >/dev/null 2>&1 || return 0
+	head -c 12 "$1" 2>/dev/null | hexdump -v -e '12/1 "%02x"' | tr -d ' \n' \
+		| grep -Eq '^(ffd8ff|89504e47|47494638|52494646[0-9a-f]{8}57454250)'
+}
+
+do_list() {
+	json_init
+	json_add_array "files"
+	if [ -d "$BG_DIR" ]; then
+		for f in "$BG_DIR"/*; do
+			[ -f "$f" ] || continue
+			[ -L "$f" ] && continue
+			n="${f##*/}"
+			bad_name "$n" && continue
+			good_ext "$(lower_ext "$n")" || continue
+			json_add_object
+			json_add_string "name" "$n"
+			json_add_int "size" "$(wc -c < "$f" 2>/dev/null || echo 0)"
+			json_close_object
+		done
+	fi
+	json_close_array
+	json_dump
+	json_cleanup
+}
+
+do_avail() {
+	avail=$(df /www 2>/dev/null | awk 'NR==2 { print $4 }')
+	[ -n "$avail" ] || avail=$(df / 2>/dev/null | awk 'NR==2 { print $4 }')
+	json_init
+	json_add_int "avail" "$(( ${avail:-0} * 1024 ))"
+	json_dump
+	json_cleanup
+}
+
+do_rename() {
+	read -r input
+	json_load "$input" || { result 255; exit 0; }
+	json_get_var newname "newname"
+	json_cleanup
+
+	bad_name "$newname" && { result 1; exit 0; }
+	good_ext "$(lower_ext "$newname")" || { result 2; exit 0; }
+	[ -L "$TMP" ] && { result 3; exit 0; }
+	[ -f "$TMP" ] || { result 4; exit 0; }
+
+	sz=$(wc -c < "$TMP" 2>/dev/null || echo 0)
+	if [ "$sz" -lt "$MIN_BYTES" ] || [ "$sz" -gt "$MAX_BYTES" ]; then
+		rm -f "$TMP"
+		result 5
+		exit 0
+	fi
+	magic_ok "$TMP" || { rm -f "$TMP"; result 6; exit 0; }
+
+	# 不覆盖已有文件：改名重传应先删，避免误伤在用壁纸
+	[ -e "$BG_DIR/$newname" ] && { rm -f "$TMP"; result 7; exit 0; }
+
+	mkdir -p "$BG_DIR" || { result 8; exit 0; }
+	chmod 0755 "$BG_DIR"
+	chmod 0644 "$TMP"
+	mv -f "$TMP" "$BG_DIR/$newname" || { result 9; exit 0; }
+	sync
+	result 0
+}
+
+do_remove() {
+	read -r input
+	json_load "$input" || { result 255; exit 0; }
+	json_get_var filename "filename"
+	json_cleanup
+
+	bad_name "$filename" && { result 1; exit 0; }
+
+	target="$BG_DIR/$filename"
+	[ -L "$target" ] && { result 2; exit 0; }
+	[ -d "$target" ] && { result 3; exit 0; }
+	[ -f "$target" ] || { result 4; exit 0; }
+
+	if rm -f "$target"; then
+		sync
+		result 0
+	else
+		result 5
+	fi
+}
+
+case "$1" in
+"list")
+	json_init
+	json_add_object "files"
+	json_close_object
+	json_add_object "avail"
+	json_close_object
+	json_add_object "rename"
+		json_add_string "newname" "filename"
+	json_close_object
+	json_add_object "remove"
+		json_add_string "filename" "filename"
+	json_close_object
+	json_dump
+	json_cleanup
+	;;
+"call")
+	case "$2" in
+	files) do_list ;;
+	avail) do_avail ;;
+	rename) do_rename ;;
+	remove) do_remove ;;
+	esac
+	;;
+esac

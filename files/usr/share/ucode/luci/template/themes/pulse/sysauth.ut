@@ -1,0 +1,81 @@
+{# LuCI Pulse Theme - login page - derived from luci-theme-bootstrap, Apache License 2.0 -#}
+{% include('header', { blank_page: true }) %}
+{%
+	import * as fs from 'fs';
+	let pulse_host = 'OpenWrt';
+	const pulse_hn = fs.readfile('/proc/sys/kernel/hostname');
+	if (pulse_hn)
+		pulse_host = trim(pulse_hn);
+-%}
+<div id="pulse-login">
+	<form method="post" class="cbi-map" id="pulse-login-form">
+		<div class="pulse-login-card">
+			<div class="pulse-login-head">
+				<div class="pulse-login-badge">
+					<svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+						<path d="M4 40h10l6-18 9 30 7-24 5 12h19" fill="none" stroke="#04241f" stroke-width="6"
+							stroke-linecap="round" stroke-linejoin="round"/>
+					</svg>
+				</div>
+				<div class="pulse-login-id">
+					<div class="pulse-login-host">{{ pulse_host }}</div>
+					<div class="pulse-login-theme">theme-pulse</div>
+				</div>
+			</div>
+			<h2 class="pulse-login-title">{{ _('Authorization Required') }}</h2>
+			<p class="pulse-login-sub">{{ _('Please enter your username and password.') }}</p>
+
+			<div class="pulse-login-field">
+				<label for="luci_username">{{ _('Username') }}</label>
+				<input name="luci_username" id="luci_username" type="text" autocomplete="username" value="{{ entityencode(duser, true) }}">
+			</div>
+
+			<div class="pulse-login-field">
+				<label for="luci_password">{{ _('Password') }}</label>
+				<input name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+			</div>
+
+			{% if (auth_fields): %}
+				{% for (let field in auth_fields): %}
+					<div class="pulse-login-field">
+						<label for="{{ field.name }}">{{ _(field.label ?? field.name) }}</label>
+						<input
+							name="{{ field.name }}"
+							id="{{ field.name }}"
+							type="{{ field.type ?? 'text' }}"
+							{% if (field.placeholder): %}placeholder="{{ field.placeholder }}"{% endif %}
+							{% if (field.inputmode): %}inputmode="{{ field.inputmode }}"{% endif %}
+							{% if (field.pattern): %}pattern="{{ field.pattern }}"{% endif %}
+							{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+							{% if (field.autocomplete): %}autocomplete="{{ field.autocomplete }}"{% endif %}
+							{% if (field.required): %}required{% endif %}
+						>
+					</div>
+				{% endfor %}
+			{% endif %}
+
+			{% if (auth_html): %}
+				<div class="pulse-login-field">{{ auth_html }}</div>
+			{% endif %}
+
+			{% if (auth_assets): %}
+				{% for (let asset in auth_assets): %}
+					{% if (asset.type == 'script'): %}
+						<script src="{{ asset.src }}"></script>
+					{% endif %}
+				{% endfor %}
+			{% endif %}
+
+			{% if (auth_message): %}
+				<div class="alert-message{% if (auth_plugin): %} warning{% endif %}">{{ auth_message }}</div>
+			{% elif (fuser): %}
+				<div class="alert-message error">{{ _('Invalid username and/or password! Please try again.') }}</div>
+			{% endif %}
+
+			<button type="submit" class="btn cbi-button cbi-button-positive important pulse-login-btn">{{ _('Log in') }}</button>
+
+			<div class="pulse-login-foot"><a href="https://github.com/seayang888/luci-theme-pulse" target="_blank" rel="noopener noreferrer">LuCI &middot; pulse theme</a></div>
+		</div>
+	</form>
+</div>
+{% include('footer', { blank_page: true }) %}

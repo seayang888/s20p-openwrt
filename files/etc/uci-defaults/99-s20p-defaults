@@ -1,0 +1,27 @@
+#!/bin/sh
+# CLX-S20P first-boot defaults
+
+# root / LuCI password: password (SHA-256 crypt)
+if [ -f /etc/shadow ]; then
+    sed -i 's|^root:[^:]*:|root:$5$s20proot$SjlaR0JH5PeMCA5cbzQn8baLrYxBmrwZtt9W3e77Aj5:|' /etc/shadow
+    chmod 600 /etc/shadow
+fi
+
+# default LAN IP
+uci -q set network.lan.ipaddr='192.168.8.1'
+uci -q commit network
+
+# enable all wireless interfaces
+for s in $(uci show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+    uci -q set wireless.$s.disabled='0'
+done
+uci -q commit wireless
+
+# Pulse as default LuCI theme
+[ -e /etc/config/luci ] || touch /etc/config/luci
+uci -q set luci.themes.Pulse='/luci-static/pulse'
+uci -q set luci.main.mediaurlbase='/luci-static/pulse'
+uci -q commit luci
+
+rm -f /tmp/luci-indexcache* 2>/dev/null
+exit 0
