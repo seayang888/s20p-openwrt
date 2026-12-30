@@ -9,8 +9,9 @@ if [ -f /etc/shadow ]; then
     chmod 600 /etc/shadow
 fi
 
-# default LAN IP
-uci -q set network.lan.ipaddr='192.168.8.1'
+# default LAN IP（必须带 /24，否则 netifd 会按 /32 处理导致无路由、DHCP 不生效）
+uci -q set network.lan.ipaddr='192.168.8.1/24'
+uci -q delete network.lan.netmask 2>/dev/null || true
 uci -q commit network
 
 # enable all wireless interfaces
