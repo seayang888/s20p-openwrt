@@ -103,7 +103,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<meta name="darkreader-lock">
 		<meta name="theme-color" content="#0a1c22">
-		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.1.42">
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.1.43">
 		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
 		{% if (dispatched?.css): %}
 		<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">

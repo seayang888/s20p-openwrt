@@ -1,0 +1,56 @@
+#!/bin/sh
+# 首次启动 / 安装时注册主题；cream（淡蓝）与 cream-rose（粉紫）同时注册，默认启用 cream
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+
+# 本主题只提供 ucode 模板，需要 LuCI >= 23.05
+[ -d /usr/share/ucode/luci/template ] || exit 0
+
+[ -e /etc/config/luci ] || touch /etc/config/luci
+
+uci -q batch <<-EOF >/dev/null 2>&1
+	set luci.themes.Cream='/luci-static/cream'
+	set luci.themes.Rose='/luci-static/cream-rose'
+	commit luci
+EOF
+
+# 只在当前还没启用本主题时切过去，避免覆盖用户已经选好的主题
+case "$(uci -q get luci.main.mediaurlbase)" in
+	/luci-static/cream|/luci-static/cream-rose) ;;
+	*)
+		uci -q set luci.main.mediaurlbase='/luci-static/cream'
+		uci -q commit luci
+		;;
+esac
+
+rm -f /tmp/luci-indexcache* 2>/dev/null
+
+# 壁纸图库：两套皮肤各一个目录，设置页按皮肤上传，互不影响
+mkdir -p /www/luci-static/cream/bg 2>/dev/null
+mkdir -p /www/luci-static/cream-rose/bg 2>/dev/null
+chmod 0755 /www/luci-static/cream/bg 2>/dev/null
+chmod 0755 /www/luci-static/cream-rose/bg 2>/dev/null
+
+if [ ! -e /etc/config/cream ]; then
+	cat > /etc/config/cream <<-EOF
+		config main 'main'
+			option random '1'
+			option fixed ''
+
+		config rose 'rose'
+			option random '1'
+			option fixed ''
+	EOF
+fi
+
+# 1.3.5 及更早两套皮肤共用一个图库；升级后补上 rose 段。
+# Rose 的图库另起一个目录，不自动复制旧图（粉皮肤配蓝调图不合适）。
+if ! uci -q get cream.rose >/dev/null 2>&1; then
+	uci -q batch <<-EOF >/dev/null 2>&1
+		set cream.rose='rose'
+		set cream.rose.random='1'
+		set cream.rose.fixed=''
+		commit cream
+	EOF
+fi
+
+exit 0

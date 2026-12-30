@@ -1,0 +1,180 @@
+{#
+ LuCI Cream Theme - header
+ Derived from luci-theme-bootstrap (c) 2008 Steven Barth, 2012 David Menting,
+ 2008-2022 Jo-Philipp Wich - Apache License 2.0. Restyled for the cream theme.
+-#}
+{%
+	import { getuid, getspnam } from 'luci.core';
+	import { cursor } from 'uci';
+	import * as fs from 'fs';
+
+	const boardinfo = ubus.call('system', 'board') ?? {};
+	const hostname = striptags(boardinfo.hostname ?? 'OpenWrt');
+	const pagetitle = (dispatched?.title ? _(dispatched.title) : hostname);
+
+	/*
+	 * 壁纸在服务端定：Cream（淡蓝）皮肤用自己的图库 /www/luci-static/cream/bg/
+	 * 里随机挑一张，输出成 --cream-bg 变量，登录页和后台共用同一套逻辑，
+	 * 首屏不会闪白。Cream 与 Rose（暖粉）风格不同，两个图库互相独立。
+	 * 图库为空就不输出变量，由 CSS 的 var() 回落到各自的渐变；只有真有图时才
+	 * 给 <html> 加 data-cream-bg，让主界面也铺满。
+	 */
+	const BG_DIR = '/www/luci-static/cream/bg';
+	const BG_URLBASE = '/luci-static/cream/bg';
+	const BG_EXTS = ' jpg jpeg png gif webp ';
+
+	function bgSuffix(name) {
+		let parts = split(name, '.');
+
+		return (length(parts) < 2) ? null : lc(parts[length(parts) - 1]);
+	}
+
+	function bgPick(list) {
+		/*
+		 * 种子 = 秒级时间 + /proc/uptime 的 10ms 小数位，
+		 * 只靠 time() 的话同一秒内连刷会一直是同一张。
+		 */
+		let tick = 0;
+
+		try {
+			let up = fs.readfile('/proc/uptime');
+
+			if (up)
+				tick = int(+split(trim(up), ' ')[0] * 100);
+		} catch (e) {
+			tick = 0;
+		}
+
+		let state = ((time() * 1000 + tick) * 1103515245 + 12345) % 2147483648;
+
+		state = (state * 1103515245 + 12345) % 2147483648;
+
+		return list[state % length(list)];
+	}
+
+	function bgSelect(fixed) {
+		let files = [];
+
+		try {
+			if (fs.access(BG_DIR)) {
+				for (let name in (fs.lsdir(BG_DIR) ?? [])) {
+					if (type(name) != 'string' || substr(name, 0, 1) == '.')
+						continue;
+
+					let ext = bgSuffix(name);
+
+					if (ext != null && index(BG_EXTS, ' ' + ext + ' ') >= 0)
+						push(files, name);
+				}
+			}
+		} catch (e) {
+			files = [];
+		}
+
+		if (length(files)) {
+			let chosen = (fixed != null && length(fixed) && index(files, fixed) >= 0)
+				? fixed : bgPick(files);
+
+			return { name: chosen, url: BG_URLBASE + '/' + http.urlencode(chosen) };
+		}
+
+		/* 兼容单图：直接放在主题根目录的 bg.webp */
+		if (fs.access('/www/luci-static/cream/bg.webp'))
+			return { name: 'bg.webp', url: '/luci-static/cream/bg.webp' };
+
+		return null;
+	}
+
+	let cream_bg = null;
+
+	try {
+		const ccfg = cursor();
+		const cfixed = (ccfg.get('cream', 'main', 'random') == '0')
+			? ccfg.get('cream', 'main', 'fixed') : null;
+
+		cream_bg = bgSelect(cfixed);
+	} catch (e) {
+		cream_bg = null;
+	}
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}"{% if (cream_bg): %} style="--cream-bg:url('{{ cream_bg.url }}')" data-cream-bg="1"{% endif %}>
+	<head>
+		<meta charset="utf-8">
+		<title>{{ striptags(`${hostname}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v=1.3.9">
+		<link rel="icon" href="{{ media }}/logo.svg" sizes="any">
+		{% if (dispatched?.css): %}
+		<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">
+		{% endif %}
+		{% if (css): %}
+		<style title="text/css">{{ css }}</style>
+		{% endif %}
+		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+		<script src="{{ resource }}/cbi.js"></script>
+	</head>
+	<body class="lang_{{ dispatcher.lang }}" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
+		{% if (!blank_page): %}
+		<div id="cream-wrap">
+			<aside id="cream-side">
+				<a class="cream-brand" href="{{ dispatcher.build_url('admin/status/overview') }}">
+					<span class="cream-brand-logo">
+						<svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
+							<g fill="#ffffff">
+								<ellipse cx="32" cy="19" rx="6.5" ry="10.5"/>
+								<ellipse cx="32" cy="45" rx="6.5" ry="10.5"/>
+								<ellipse cx="19" cy="32" rx="10.5" ry="6.5"/>
+								<ellipse cx="45" cy="32" rx="10.5" ry="6.5"/>
+							</g>
+							<circle cx="32" cy="32" r="5.5" fill="#a8d2f0"/>
+						</svg>
+					</span>
+					<span class="cream-brand-text">
+						<strong>{{ hostname }}</strong>
+						<small>LuCI &middot; cream</small>
+					</span>
+				</a>
+				<nav class="cream-nav">
+					<ul class="nav" id="topmenu" style="display:none"></ul>
+				</nav>
+				<div class="cream-side-foot">
+					<span>LuCI &middot; cream</span>
+				</div>
+			</aside>
+			<div id="cream-body">
+				<header class="cream-topbar">
+					<button type="button" class="cream-burger" aria-label="menu" onclick="document.body.classList.toggle('cream-nav-open')">&#9776;</button>
+					<h1 class="cream-page-title"><span class="cream-flower">&#10052;</span>{{ pagetitle }}</h1>
+					<div id="indicators" class="cream-indicators"></div>
+				</header>
+				<div id="tabmenu" style="display:none"></div>
+				<div id="maincontent" class="container">
+					{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+						<div class="alert-message warning">
+							<h4>{{ _('No password set!') }}</h4>
+							<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+							{% if (dispatcher.lookup("admin/system/admin")): %}
+								<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+							{% endif %}
+						</div>
+					{% endif %}
+					{% if (boardinfo.rootfs_type == "initramfs"): %}
+						<div class="alert-message warning">
+							<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+							<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+							{% if (dispatcher.lookup("admin/system/flash")): %}
+								<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+							{% endif %}
+						</div>
+					{% endif %}
+					<noscript>
+						<div class="alert-message warning">
+							<h4>{{ _('JavaScript required!') }}</h4>
+							<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+						</div>
+					</noscript>
+		{% endif %}

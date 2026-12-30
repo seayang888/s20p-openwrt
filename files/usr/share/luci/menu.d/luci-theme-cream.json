@@ -1,0 +1,13 @@
+{
+	"admin/system/cream-bg": {
+		"title": "壁纸（Cream / Rose）",
+		"order": 96,
+		"action": {
+			"type": "view",
+			"path": "cream-bg"
+		},
+		"depends": {
+			"acl": [ "luci-theme-cream" ]
+		}
+	}
+}

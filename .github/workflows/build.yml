@@ -85,7 +85,7 @@ jobs:
           grep -q 'lan1 lan2 lan3 lan4 lan5 lan6" eth1' target/linux/mediatek/filogic/base-files/etc/board.d/02_network \
             || { echo "::error::02_network 端口映射补丁未落地"; exit 1; }
 
-          echo "--- 叠加自定义文件（Pulse 主题 + 默认配置）---"
+          echo "--- 叠加自定义文件（Pulse / Cream / Rose 主题 + 默认配置）---"
           mkdir -p files
           cp -a ../files/. files/
           chmod 0755 files/etc/uci-defaults/* files/usr/libexec/rpcd/*
@@ -93,10 +93,18 @@ jobs:
           test -f files/www/luci-static/pulse/cascade.css || { echo "::error::缺 Pulse cascade.css"; exit 1; }
           test -f files/usr/share/ucode/luci/template/themes/pulse/header.ut || { echo "::error::缺 Pulse ucode 模板"; exit 1; }
           test -f files/etc/uci-defaults/80-luci-theme-pulse || { echo "::error::缺 Pulse 主题注册脚本"; exit 1; }
+          test -f files/www/luci-static/cream/cascade.css || { echo "::error::缺 Cream cascade.css"; exit 1; }
+          test -f files/www/luci-static/cream-rose/cascade.css || { echo "::error::缺 Rose cascade.css"; exit 1; }
+          test -f files/usr/share/ucode/luci/template/themes/cream/header.ut || { echo "::error::缺 Cream ucode 模板"; exit 1; }
+          test -f files/usr/share/ucode/luci/template/themes/cream-rose/header.ut || { echo "::error::缺 Rose ucode 模板"; exit 1; }
+          test -f files/etc/uci-defaults/80_luci-theme-cream || { echo "::error::缺 Cream/Rose 主题注册脚本"; exit 1; }
+          test -f files/usr/libexec/rpcd/luci.cream_ov || { echo "::error::缺 Cream/Rose 概览 rpcd 脚本"; exit 1; }
           test -f files/etc/uci-defaults/99-s20p-defaults || { echo "::error::缺 S20P 默认配置脚本"; exit 1; }
           grep -q '192.168.8.1' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认 IP 未配置"; exit 1; }
           grep -q 's20proot' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认密码未配置"; exit 1; }
           grep -q 'luci-static/pulse' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::默认主题未配置"; exit 1; }
+          grep -q 'luci-static/cream' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::Cream 主题未注册"; exit 1; }
+          grep -q 'luci-static/cream-rose' files/etc/uci-defaults/99-s20p-defaults || { echo "::error::Rose 主题未注册"; exit 1; }
           echo "--- platform.sh 中 clx,s20p 出现次数（应为 2：do_upgrade + copy_config）---"
           grep -n 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh
           [ "$(grep -c 'clx,s20p' target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh)" = "2" ] \
@@ -107,6 +115,13 @@ jobs:
           cd openwrt
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          echo "--- 拉取 luci-app-diskman（固定提交）---"
+          rm -rf /tmp/luci-app-diskman-src package/luci-app-diskman
+          git clone --no-checkout https://github.com/sbwml/luci-app-diskman.git /tmp/luci-app-diskman-src
+          git -C /tmp/luci-app-diskman-src checkout be87fcb92c472821bcedbefbfc8b7e8d9e039449
+          mkdir -p package/luci-app-diskman
+          cp -a /tmp/luci-app-diskman-src/luci-app-diskman/. package/luci-app-diskman/
+          test -f package/luci-app-diskman/Makefile || { echo "::error::luci-app-diskman 包定义缺失"; exit 1; }
 
       - name: 生成配置
         run: |
@@ -122,6 +137,14 @@ jobs:
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_uhttpd=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-mod-system=y
+          # ---- LuCI 插件：挂载点 / 磁盘管理 / 终端 / 重启（系统内置）----
+          CONFIG_PACKAGE_block-mount=y
+          CONFIG_PACKAGE_luci-app-diskman=y
+          CONFIG_PACKAGE_luci-i18n-diskman-zh-cn=y
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
+          CONFIG_PACKAGE_ttyd=y
           # ---- 常用 kmod 预装（USB/存储/文件系统）----
           CONFIG_PACKAGE_kmod-usb3=y
           CONFIG_PACKAGE_kmod-usb-storage=y
@@ -235,6 +258,9 @@ jobs:
             || { echo "::error::mt7986 无线固件包未启用"; exit 1; }
           grep -q '^CONFIG_PACKAGE_luci=y' .config || { echo "::error::LuCI 未启用（Web 会打不开）"; exit 1; }
           grep -q '^CONFIG_PACKAGE_uhttpd=y' .config || { echo "::error::uhttpd 未启用（Web 会打不开）"; exit 1; }
+          for p in luci-app-diskman luci-app-ttyd ttyd block-mount luci-mod-system; do
+            grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "::error::插件 $p 未启用"; exit 1; }
+          done
           echo "--- 预装 kmod 数（CONFIG_PACKAGE_kmod-*=y）---"
           grep '^CONFIG_PACKAGE_kmod-.*=y' .config | sort | tee /tmp/kmods-selected.txt
           echo "合计：$(wc -l < /tmp/kmods-selected.txt)"
@@ -270,6 +296,26 @@ jobs:
             || { echo "::error::manifest 缺 kmod-mt7915e"; exit 1; }
           grep -qE '^kmod-mt7986-firmware([[:space:]]|$)' "$MAN" \
             || { echo "::error::manifest 缺 kmod-mt7986-firmware"; exit 1; }
+          echo "通过"
+
+          echo "=== 门禁 4：插件包与主题文件必须在固件内 ==="
+          for p in luci-app-diskman luci-app-ttyd ttyd block-mount luci-mod-system; do
+            grep -qE "^$p([[:space:]]|$)" "$MAN" || { echo "::error::manifest 缺 $p"; exit 1; }
+          done
+          for f in \
+            /www/luci-static/pulse/cascade.css \
+            /www/luci-static/cream/cascade.css \
+            /www/luci-static/cream-rose/cascade.css \
+            /usr/share/ucode/luci/template/themes/pulse/header.ut \
+            /usr/share/ucode/luci/template/themes/cream/header.ut \
+            /usr/share/ucode/luci/template/themes/cream-rose/header.ut \
+            /www/luci-static/resources/view/diskman/overview.js \
+            /www/luci-static/resources/view/system/mounts.js \
+            /www/luci-static/resources/view/system/reboot.js \
+            /www/luci-static/resources/view/ttyd/term.js \
+            /usr/bin/ttyd; do
+            grep -qF "$f" /tmp/rootfs.txt || { echo "::error::rootfs 缺 $f"; exit 1; }
+          done
           echo "通过"
 
           TARBIN=$(ls "$OUT"/*sysupgrade.bin)
@@ -353,7 +399,7 @@ jobs:
           mkdir -p dist
           cp "$OUT"/*initramfs-kernel.bin "$OUT"/*sysupgrade.bin "$OUT"/*.manifest "$OUT"/sha256sums dist/
           (cd dist && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          notes="CLX-S20P（MT7986A）OpenWrt 25.12.7 构建产物，开源 mt76 驱动，ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}，预装 86 个常用 kmod + LuCI + Pulse 默认主题；默认 LAN IP 192.168.8.1，默认登录密码 password，默认开启 2.4G/5G 无线。内存验证包为 initramfs-kernel.bin（RAM 启动验证，不写 eMMC），刷机固件为 squashfs-sysupgrade.bin。源码：${GITHUB_SHA}"
+          notes="CLX-S20P（MT7986A）OpenWrt 25.12.7 构建产物，开源 mt76 驱动，ROOTFS_PARTSIZE=${ROOTFS_PARTSIZE}，预装 86 个常用 kmod + LuCI + 最新 Pulse 1.1.43 / Cream·Rose 1.3.9 主题（可切换，默认 Pulse）+ 挂载点（block-mount）/ 磁盘管理（luci-app-diskman）/ 终端（ttyd + luci-app-ttyd）/ 重启（luci-mod-system）；默认 LAN IP 192.168.8.1，默认登录密码 password，默认开启 2.4G/5G 无线。内存验证包为 initramfs-kernel.bin（RAM 启动验证，不写 eMMC），刷机固件为 squashfs-sysupgrade.bin。源码：${GITHUB_SHA}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else

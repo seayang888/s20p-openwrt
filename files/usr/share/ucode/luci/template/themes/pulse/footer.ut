@@ -14,8 +14,8 @@
 				</footer>
 			</div>
 		</div>
-		<script src="{{ media }}/pulse-dom.js?v=1.1.42"></script>
-		<script src="{{ media }}/ov-dash.js?v=1.1.42"></script>
+		<script src="{{ media }}/pulse-dom.js?v=1.1.43"></script>
+		<script src="{{ media }}/ov-dash.js?v=1.1.43"></script>
 		<script>L.require('menu-pulse')</script>
 		{% endif %}
 	</body>

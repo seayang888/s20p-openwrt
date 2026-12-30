@@ -1,0 +1,21 @@
+{# LuCI Cream Theme - footer - derived from luci-theme-bootstrap, Apache License 2.0 -#}
+		{% if (!blank_page): %}
+				</div>
+				<footer class="cream-footer">
+					<span>
+						Powered by
+						<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">
+							{{ version.luciname }} ({{ version.luciversion }})</a>
+						/
+						<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">
+							{{ version.distname }} {{ version.distversion }}</a>
+					</span>
+					<ul class="breadcrumb pull-right" id="modemenu" style="display:none"></ul>
+				</footer>
+			</div>
+		</div>
+		<script src="/luci-static/cream/ov-dash.js?v=1.3.9"></script>
+		<script>L.require('menu-cream')</script>
+		{% endif %}
+	</body>
+</html>

@@ -17,9 +17,11 @@ for s in $(uci show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-
 done
 uci -q commit wireless
 
-# Pulse as default LuCI theme
+# Pulse / Cream / Rose as available LuCI themes, Pulse remains default
 [ -e /etc/config/luci ] || touch /etc/config/luci
 uci -q set luci.themes.Pulse='/luci-static/pulse'
+uci -q set luci.themes.Cream='/luci-static/cream'
+uci -q set luci.themes.Rose='/luci-static/cream-rose'
 uci -q set luci.main.mediaurlbase='/luci-static/pulse'
 uci -q commit luci
 

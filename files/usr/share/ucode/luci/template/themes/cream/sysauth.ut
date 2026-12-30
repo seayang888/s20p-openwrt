@@ -1,0 +1,86 @@
+{# LuCI Cream Theme - login page - derived from luci-theme-bootstrap, Apache License 2.0 -#}
+{% include('header', { blank_page: true }) %}
+{%
+	import * as fs from 'fs';
+	let cream_host = 'OpenWrt';
+	const cream_hn = fs.readfile('/proc/sys/kernel/hostname');
+	if (cream_hn)
+		cream_host = trim(cream_hn);
+-%}
+<div id="cream-login">
+	<form method="post" class="cbi-map" id="cream-login-form">
+		<div class="cream-login-card">
+			<div class="cream-login-head">
+				<div class="cream-login-badge">
+					<svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">
+						<g fill="#ffffff">
+							<ellipse cx="32" cy="19" rx="6.5" ry="10.5"/>
+							<ellipse cx="32" cy="45" rx="6.5" ry="10.5"/>
+							<ellipse cx="19" cy="32" rx="10.5" ry="6.5"/>
+							<ellipse cx="45" cy="32" rx="10.5" ry="6.5"/>
+						</g>
+						<circle cx="32" cy="32" r="5.5" fill="#a8d2f0"/>
+					</svg>
+				</div>
+				<div class="cream-login-id">
+					<div class="cream-login-host">{{ cream_host }}</div>
+					<div class="cream-login-theme">theme-cream</div>
+				</div>
+			</div>
+			<h2 class="cream-login-title">{{ _('Authorization Required') }}</h2>
+			<p class="cream-login-sub">{{ _('Please enter your username and password.') }}</p>
+
+			<div class="cream-login-field">
+				<label for="luci_username">{{ _('Username') }}</label>
+				<input name="luci_username" id="luci_username" type="text" autocomplete="username" value="{{ entityencode(duser, true) }}">
+			</div>
+
+			<div class="cream-login-field">
+				<label for="luci_password">{{ _('Password') }}</label>
+				<input name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+			</div>
+
+			{% if (auth_fields): %}
+				{% for (let field in auth_fields): %}
+					<div class="cream-login-field">
+						<label for="{{ field.name }}">{{ _(field.label ?? field.name) }}</label>
+						<input
+							name="{{ field.name }}"
+							id="{{ field.name }}"
+							type="{{ field.type ?? 'text' }}"
+							{% if (field.placeholder): %}placeholder="{{ field.placeholder }}"{% endif %}
+							{% if (field.inputmode): %}inputmode="{{ field.inputmode }}"{% endif %}
+							{% if (field.pattern): %}pattern="{{ field.pattern }}"{% endif %}
+							{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+							{% if (field.autocomplete): %}autocomplete="{{ field.autocomplete }}"{% endif %}
+							{% if (field.required): %}required{% endif %}
+						>
+					</div>
+				{% endfor %}
+			{% endif %}
+
+			{% if (auth_html): %}
+				<div class="cream-login-field">{{ auth_html }}</div>
+			{% endif %}
+
+			{% if (auth_assets): %}
+				{% for (let asset in auth_assets): %}
+					{% if (asset.type == 'script'): %}
+						<script src="{{ asset.src }}"></script>
+					{% endif %}
+				{% endfor %}
+			{% endif %}
+
+			{% if (auth_message): %}
+				<div class="alert-message{% if (auth_plugin): %} warning{% endif %}">{{ auth_message }}</div>
+			{% elif (fuser): %}
+				<div class="alert-message error">{{ _('Invalid username and/or password! Please try again.') }}</div>
+			{% endif %}
+
+			<button type="submit" class="btn cbi-button cbi-button-positive important cream-login-btn">{{ _('Log in') }}</button>
+
+			<div class="cream-login-foot"><a href="https://github.com/seayang888/luci-theme-cream" target="_blank" rel="noopener noreferrer">LuCI &middot; cream theme</a></div>
+		</div>
+	</form>
+</div>
+{% include('footer', { blank_page: true }) %}

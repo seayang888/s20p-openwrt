@@ -16,7 +16,13 @@
 	if (window.__ovDash) return;
 	window.__ovDash = true;
 
-	if (!/\/status\/overview(\/|\?|$)/.test(location.pathname)) return;
+	/*
+	 * 登录后第一屏落在 /cgi-bin/luci/（LuCI 根路径默认就是「概览」），
+	 * 从侧栏点回来才是 /cgi-bin/luci/admin/status/overview —— 两种路径都要认，
+	 * 否则刚登录看到的是旧版式，点一下菜单再回来才变成新仪表盘。
+	 */
+	var ov_path = location.pathname;
+	if (!/\/status\/overview(\/|\?|$)/.test(ov_path) && !/\/cgi-bin\/luci\/?$/.test(ov_path)) return;
 
 	var POLL_MS = 5000;
 	var HIDE_KEY = 'ov.hide.v1';

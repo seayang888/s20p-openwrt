@@ -1,0 +1,24 @@
+{
+	"luci-theme-cream": {
+		"description": "Grant access to the Cream theme background manager and overview dashboard",
+		"read": {
+			"ubus": {
+				"luci.cream_bg": [ "files", "avail" ],
+				"luci.cream_ov": [ "stats" ],
+				"luci": [ "getCPUUsage", "getCPUInfo", "getOnlineUsers", "getMountPoints" ],
+				"luci-rpc": [ "getDHCPLeases" ],
+				"network.interface": [ "dump" ]
+			},
+			"uci": [ "cream" ]
+		},
+		"write": {
+			"file": {
+				"/tmp/cream_bg.tmp": [ "write" ]
+			},
+			"ubus": {
+				"luci.cream_bg": [ "rename", "remove" ]
+			},
+			"uci": [ "cream" ]
+		}
+	}
+}

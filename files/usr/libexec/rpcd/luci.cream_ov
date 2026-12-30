@@ -1,0 +1,352 @@
+#!/bin/sh
+# ---------------------------------------------------------------------------
+# LuCI Cream / Rose 主题 —— 「状态 → 概览」仪表盘只读取数
+#
+#   ubus call luci.cream_ov stats '{"dev":"br-lan"}'
+#
+# 返回一次性 JSON：CPU 主频/调频策略/指令集、hwmon+thermal 温度、RAPL 功耗、
+# conntrack、各网卡字节计数、上游网卡的驱动/卸载(ethtool)/RSS 队列数、
+# fw4 / Flow Offloading / Packet Steering 开关、已启用服务的运行矩阵。
+# 只读 /proc /sys /uci /ubus，不改任何配置。
+# ---------------------------------------------------------------------------
+. /usr/share/libubox/jshn.sh
+
+rd() { [ -r "$1" ] && tr -d '\r\n' < "$1" 2>/dev/null | head -c 2048; }
+
+# 毫摄氏度 -> 摄氏度（一位小数）
+deg() { awk -v v="$1" 'BEGIN { printf "%.1f", v / 1000 }' 2>/dev/null; }
+
+# hwmon / thermal 的原始名字 -> 中文标签
+map_temp_label() {
+	case "$1" in
+		*"Package id"*|Tctl|Tdie|package-*) echo "CPU 封装温度" ;;
+		x86_pkg_temp) echo "CPU 封装温度" ;;
+		"Core "*|"core "*) echo "核心 ${1#* }" ;;
+		Composite|"NVMe"|nvme*) echo "NVMe 固态硬盘" ;;
+		pch*|PCH*) echo "芯片组 PCH" ;;
+		acpitz|ACPI*) echo "主板 ACPI 温区" ;;
+		amdgpu|radeon*) echo "GPU 温度" ;;
+		cpu-thermal*|cpu_thermal*|soc-thermal*|soc_thermal*) echo "CPU 温度" ;;
+		*) echo "$1" ;;
+	esac
+}
+
+# CPU 指令集标志 -> 展示名（x86 / ARM 都覆盖）
+feat_label() {
+	case "$1" in
+		aes) if [ "$ARCH" = "x86_64" ]; then echo "AES-NI"; else echo "AES"; fi ;;
+		pclmulqdq) echo "PCLMULQDQ" ;;
+		avx) echo "AVX" ;;
+		avx2) echo "AVX2" ;;
+		avx512f) echo "AVX-512" ;;
+		sse4_2) echo "SSE4.2" ;;
+		rdrand) echo "RDRAND" ;;
+		sha_ni) echo "SHA-NI" ;;
+		vaes) echo "VAES" ;;
+		asimd) echo "NEON" ;;
+		pmull) echo "PMULL" ;;
+		sha1) echo "SHA1" ;;
+		sha2) echo "SHA2" ;;
+		sha3) echo "SHA3" ;;
+		crc32) echo "CRC32" ;;
+		sve) echo "SVE" ;;
+	esac
+}
+
+# 系统级脚本不算「业务服务」，免得矩阵里全是 sysctl / urngd 这类
+SERVICE_STOP=" boot done system sysctl sysfixtime umount ucitrack urandom_seed urngd led log gpio_switch packet_steering openssl fstab "
+
+# ethtool -k 输出（存全局 EK）里取某个特性：on -> 1，其余 -> 0
+ofl() {
+	local line
+	line=$(printf '%s\n' "$EK" | sed -n "s/^$1: *//p" | head -n1)
+	case "$line" in on*) echo 1 ;; *) echo 0 ;; esac
+}
+
+do_stats() {
+	local input dev f v
+
+	# 可选参数：{"dev":"br-lan"}，用来查上游网卡的驱动 / 卸载 / 队列
+	input=$(cat 2>/dev/null)
+	if [ -n "$input" ]; then
+		if json_load "$input" 2>/dev/null; then
+			json_get_var dev "dev"
+			json_cleanup
+		fi
+	fi
+	case "$dev" in *[!a-zA-Z0-9_.:-]*) dev="" ;; esac
+
+	ARCH=$(uname -m 2>/dev/null)
+
+	json_init
+
+	# ---------------- CPU ----------------
+	local model cores freq freq_max gov epp cpuf tok lbl
+	model=$(sed -n 's/^[Mm]odel name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n1)
+	[ -n "$model" ] || model=$(sed -n 's/^Hardware[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n1)
+	if [ -z "$model" ] && [ -r /proc/device-tree/model ]; then
+		model=$(tr -d '\000' < /proc/device-tree/model 2>/dev/null)
+	fi
+	cores=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+
+	freq=""
+	for f in /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq \
+	         /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_cur_freq \
+	         /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq \
+	         /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_cur_freq; do
+		v=$(rd "$f")
+		if [ -n "$v" ]; then freq=$((v / 1000)); break; fi
+	done
+	if [ -z "$freq" ]; then
+		freq=$(sed -n 's/^cpu MHz[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n1 | cut -d. -f1)
+	fi
+
+	freq_max=""
+	for f in /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq \
+	         /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq \
+	         /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq; do
+		v=$(rd "$f")
+		if [ -n "$v" ]; then freq_max=$((v / 1000)); break; fi
+	done
+
+	gov=""
+	for f in /sys/devices/system/cpu/cpufreq/policy0/scaling_governor \
+	         /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor; do
+		v=$(rd "$f")
+		if [ -n "$v" ]; then gov="$v"; break; fi
+	done
+
+	epp=""
+	for f in /sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference \
+	         /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference; do
+		v=$(rd "$f")
+		if [ -n "$v" ]; then epp="$v"; break; fi
+	done
+
+	cpuf=$(sed -n 's/^[Ff]lags[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n1)
+	[ -n "$cpuf" ] || cpuf=$(sed -n 's/^Features[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n1)
+
+	json_add_object "cpu"
+	json_add_string "model" "$model"
+	json_add_string "arch" "$ARCH"
+	json_add_int "cores" "${cores:-0}"
+	json_add_int "freq" "${freq:-0}"
+	json_add_int "freq_max" "${freq_max:-0}"
+	json_add_string "governor" "$gov"
+	json_add_string "epp" "$epp"
+	json_add_array "features"
+	local nf=0
+	for tok in aes pclmulqdq avx avx2 avx512f sse4_2 rdrand sha_ni vaes asimd pmull sha1 sha2 sha3 crc32 sve; do
+		case " $cpuf " in
+			*" $tok "*)
+				lbl=$(feat_label "$tok")
+				if [ -n "$lbl" ]; then json_add_string "" "$lbl"; nf=$((nf + 1)); fi
+				;;
+		esac
+		[ "$nf" -ge 8 ] && break
+	done
+	json_close_array
+	json_close_object
+
+	# ---------------- 温度（hwmon + thermal_zone） ----------------
+	json_add_array "temps"
+	local h hn ti val seen nt
+	seen="|"
+	nt=0
+	for h in /sys/class/hwmon/hwmon*; do
+		[ -d "$h" ] || continue
+		[ "$nt" -ge 8 ] && break
+		hn=$(rd "$h/name")
+		for ti in "$h"/temp*_input; do
+			[ -r "$ti" ] || continue
+			[ "$nt" -ge 8 ] && break
+			val=$(rd "$ti")
+			case "$val" in ''|*[!0-9-]*) continue ;; esac
+			[ "$val" -gt 0 ] 2>/dev/null || continue
+			lbl=$(rd "${ti%_input}_label")
+			[ -n "$lbl" ] || lbl="$hn"
+			lbl=$(map_temp_label "$lbl" | tr '|' ' ')
+			case "$seen" in *"|$lbl|"*) continue ;; esac
+			seen="$seen$lbl|"
+			json_add_object ""
+			json_add_string "label" "$lbl"
+			json_add_string "c" "$(deg "$val")"
+			json_close_object
+			nt=$((nt + 1))
+		done
+	done
+	for h in /sys/class/thermal/thermal_zone*; do
+		[ -d "$h" ] || continue
+		[ "$nt" -ge 8 ] && break
+		val=$(rd "$h/temp")
+		case "$val" in ''|*[!0-9-]*) continue ;; esac
+		[ "$val" -gt 0 ] 2>/dev/null || continue
+		hn=$(rd "$h/type")
+		[ -n "$hn" ] || hn="thermal"
+		lbl=$(map_temp_label "$hn" | tr '|' ' ')
+		case "$seen" in *"|$lbl|"*) continue ;; esac
+		seen="$seen$lbl|"
+		json_add_object ""
+		json_add_string "label" "$lbl"
+		json_add_string "c" "$(deg "$val")"
+		json_close_object
+		nt=$((nt + 1))
+	done
+	json_close_array
+
+	# ---------------- RAPL 功耗（intel-rapl） ----------------
+	json_add_object "rapl"
+	local rp pl1 pl2 uj maxuj
+	rp=""
+	for f in /sys/class/powercap/intel-rapl/intel-rapl:0 \
+	         /sys/class/powercap/intel-rapl:0 \
+	         /sys/class/powercap/intel-rapl/intel-rapl:0.0; do
+		if [ -r "$f/energy_uj" ]; then rp="$f"; break; fi
+	done
+	if [ -n "$rp" ]; then
+		uj=$(rd "$rp/energy_uj")
+		maxuj=$(rd "$rp/max_energy_range_uj")
+		pl1=$(rd "$rp/constraint_0_power_limit_uw")
+		pl2=$(rd "$rp/constraint_1_power_limit_uw")
+		json_add_int "uj" "${uj:-0}"
+		json_add_int "max" "${maxuj:-0}"
+		json_add_int "pl1" "$(( ${pl1:-0} / 1000000 ))"
+		json_add_int "pl2" "$(( ${pl2:-0} / 1000000 ))"
+		json_add_string "name" "$(rd "$rp/name")"
+	fi
+	json_close_object
+
+	# ---------------- conntrack ----------------
+	json_add_object "conntrack"
+	v=$(rd /proc/sys/net/netfilter/nf_conntrack_count)
+	json_add_int "count" "${v:-0}"
+	v=$(rd /proc/sys/net/netfilter/nf_conntrack_max)
+	json_add_int "max" "${v:-0}"
+	json_close_object
+
+	# ---------------- 网卡字节计数 + 队列数 + 驱动 ----------------
+	json_add_object "netdev"
+	local line ifc rx tx rss drv
+	for line in $(awk 'NR>2 { n=$1; sub(/:.*/, "", n); printf "%s:%s:%s\n", n, $2, $10 }' /proc/net/dev 2>/dev/null); do
+		ifc=${line%%:*}
+		line=${line#*:}
+		rx=${line%%:*}
+		tx=${line#*:}
+		case "$ifc" in ''|*[!a-zA-Z0-9_.-]*) continue ;; esac
+		rss=$(ls -d "/sys/class/net/$ifc/queues"/rx-* 2>/dev/null | wc -l | tr -d ' ')
+		drv=$(readlink "/sys/class/net/$ifc/device/driver" 2>/dev/null)
+		drv=${drv##*/}
+		json_add_object "$ifc"
+		json_add_int "rx" "${rx:-0}"
+		json_add_int "tx" "${tx:-0}"
+		json_add_int "rss" "${rss:-0}"
+		json_add_string "driver" "$drv"
+		json_close_object
+	done
+	json_close_object
+
+	# ---------------- 上游网卡：驱动 / 硬件卸载 / 队列 ----------------
+	# dev 可能是网桥（br-lan），驱动/卸载信息要落到桥下的物理口上
+	json_add_object "nic"
+	json_add_string "dev" "$dev"
+	local pdev p
+	pdev="$dev"
+	if [ -n "$dev" ] && [ -d "/sys/class/net/$dev" ]; then
+		if [ ! -e "/sys/class/net/$dev/device/driver" ] && [ -d "/sys/class/net/$dev/brif" ]; then
+			for p in "/sys/class/net/$dev/brif"/*; do
+				[ -e "$p" ] || continue
+				pdev=${p##*/}
+				break
+			done
+		fi
+		json_add_string "phys" "$pdev"
+		drv=$(readlink "/sys/class/net/$pdev/device/driver" 2>/dev/null)
+		drv=${drv##*/}
+		rss=$(ls -d "/sys/class/net/$pdev/queues"/rx-* 2>/dev/null | wc -l | tr -d ' ')
+		json_add_string "driver" "$drv"
+		json_add_int "rss" "${rss:-0}"
+		if command -v ethtool >/dev/null 2>&1; then
+			json_add_boolean "ethtool" 1
+			EK=$(ethtool -k "$pdev" 2>/dev/null)
+			json_add_boolean "tso" "$(ofl tcp-segmentation-offload)"
+			json_add_boolean "gso" "$(ofl generic-segmentation-offload)"
+			json_add_boolean "gro" "$(ofl generic-receive-offload)"
+			json_add_boolean "rx_csum" "$(ofl rx-checksumming)"
+			json_add_boolean "tx_csum" "$(ofl tx-checksumming)"
+			json_add_boolean "sg" "$(ofl scatter-gather)"
+			json_add_string "speed" "$(ethtool "$pdev" 2>/dev/null | sed -n 's/^[[:space:]]*Speed: *//p' | head -n1)"
+		else
+			json_add_boolean "ethtool" 0
+		fi
+	fi
+	json_close_object
+
+	# ---------------- 防火墙 / 转发开关 ----------------
+	json_add_object "fw"
+	local fw4 fo foh ps
+	if command -v nft >/dev/null 2>&1 && nft list table inet fw4 >/dev/null 2>&1; then fw4=1; else fw4=0; fi
+	json_add_boolean "fw4" "$fw4"
+	if command -v nft >/dev/null 2>&1; then json_add_boolean "nft" 1; else json_add_boolean "nft" 0; fi
+	fo=$(uci -q get firewall.@defaults[0].flow_offloading 2>/dev/null)
+	foh=$(uci -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null)
+	ps=$(uci -q get network.globals.packet_steering 2>/dev/null)
+	if [ "$fo" = "1" ]; then json_add_boolean "flow" 1; else json_add_boolean "flow" 0; fi
+	if [ "$foh" = "1" ]; then json_add_boolean "flow_hw" 1; else json_add_boolean "flow_hw" 0; fi
+	if [ "$ps" = "1" ]; then json_add_boolean "packet_steering" 1; else json_add_boolean "packet_steering" 0; fi
+	json_close_object
+
+	# ---------------- 服务运行矩阵 ----------------
+	# procd 报的运行中服务（ubus service list 顶层键，任一实例 running=true）
+	local running_proc
+	running_proc=$(ubus call service list 2>/dev/null | awk '
+		/^\t"[^"]+": \{/ { l=$0; sub(/^\t"/, "", l); sub(/": \{$/, "", l); cur=l; next }
+		/"running": true/ && cur != "" { print cur; cur="" }
+	' | tr '\n' ' ')
+
+	json_add_array "services"
+	local n rc ns f2
+	ns=0
+	for f2 in /etc/rc.d/S*; do
+		[ -e "$f2" ] || continue
+		n=${f2##*/S??}
+		case " $SERVICE_STOP " in *" $n "*) continue ;; esac
+		case "$n" in ''|*[!a-zA-Z0-9_.-]*) continue ;; esac
+		[ "$ns" -ge 16 ] && break
+		case " $running_proc " in
+			*" $n "*) rc=1 ;;
+			*)
+				rc=0
+				if [ "$n" = "firewall" ] && command -v nft >/dev/null 2>&1; then
+					nft list table inet fw4 >/dev/null 2>&1 && rc=1
+				elif [ -x "/etc/init.d/$n" ]; then
+					"/etc/init.d/$n" running >/dev/null 2>&1 && rc=1
+				fi
+				;;
+		esac
+		json_add_object ""
+		json_add_string "name" "$n"
+		json_add_boolean "running" "$rc"
+		json_close_object
+		ns=$((ns + 1))
+	done
+	json_close_array
+
+	json_dump
+	echo
+}
+
+case "$1" in
+"list")
+	json_init
+	json_add_object "stats"
+		json_add_string "dev" "string"
+	json_close_object
+	json_dump
+	json_cleanup
+	;;
+"call")
+	case "$2" in
+	stats) do_stats ;;
+	esac
+	;;
+esac
