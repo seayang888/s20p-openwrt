@@ -18,8 +18,8 @@ concurrency:
 
 env:
   OPENWRT_REPO: https://github.com/openwrt/openwrt.git
-  # 固定到 openwrt-25.12 分支的具体提交（v25.12.7），升级时只改这一行
-  OPENWRT_REF: 28b2ec11ef18b9db015c31c58c1f1b9693b3ed73
+  # 固定到 OpenWrt v25.12.7 正式 tag 的提交，升级时只改这一行
+  OPENWRT_REF: 9b2171e9c4934faed2e074f9075c26686b55b505
   TARGET: mediatek
   SUBTARGET: filogic
   PROFILE: clx_s20p
