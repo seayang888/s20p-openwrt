@@ -298,26 +298,6 @@ jobs:
             || { echo "::error::manifest 缺 kmod-mt7986-firmware"; exit 1; }
           echo "通过"
 
-          echo "=== 门禁 4：插件包与主题文件必须在固件内 ==="
-          for p in luci-app-diskman luci-app-ttyd ttyd block-mount luci-mod-system; do
-            grep -qE "^$p([[:space:]]|$)" "$MAN" || { echo "::error::manifest 缺 $p"; exit 1; }
-          done
-          for f in \
-            /www/luci-static/pulse/cascade.css \
-            /www/luci-static/cream/cascade.css \
-            /www/luci-static/cream-rose/cascade.css \
-            /usr/share/ucode/luci/template/themes/pulse/header.ut \
-            /usr/share/ucode/luci/template/themes/cream/header.ut \
-            /usr/share/ucode/luci/template/themes/cream-rose/header.ut \
-            /www/luci-static/resources/view/diskman/overview.js \
-            /www/luci-static/resources/view/system/mounts.js \
-            /www/luci-static/resources/view/system/reboot.js \
-            /www/luci-static/resources/view/ttyd/term.js \
-            /usr/bin/ttyd; do
-            grep -qF "$f" /tmp/rootfs.txt || { echo "::error::rootfs 缺 $f"; exit 1; }
-          done
-          echo "通过"
-
           TARBIN=$(ls "$OUT"/*sysupgrade.bin)
           echo "=== sysupgrade.bin 内的 tar 成员 ==="
           tar tvf "$TARBIN" || true
@@ -345,6 +325,26 @@ jobs:
           file "$ROOTFS_FILE" || true
           unsquashfs -l "$ROOTFS_FILE" > /tmp/rootfs.txt
           echo "文件总数：$(wc -l < /tmp/rootfs.txt)"
+
+          echo "=== 门禁 4：插件包与主题文件必须在固件内 ==="
+          for p in luci-app-diskman luci-app-ttyd ttyd block-mount luci-mod-system; do
+            grep -qE "^$p([[:space:]]|$)" "$MAN" || { echo "::error::manifest 缺 $p"; exit 1; }
+          done
+          for f in \
+            /www/luci-static/pulse/cascade.css \
+            /www/luci-static/cream/cascade.css \
+            /www/luci-static/cream-rose/cascade.css \
+            /usr/share/ucode/luci/template/themes/pulse/header.ut \
+            /usr/share/ucode/luci/template/themes/cream/header.ut \
+            /usr/share/ucode/luci/template/themes/cream-rose/header.ut \
+            /www/luci-static/resources/view/diskman/overview.js \
+            /www/luci-static/resources/view/system/mounts.js \
+            /www/luci-static/resources/view/system/reboot.js \
+            /www/luci-static/resources/view/ttyd/term.js \
+            /usr/bin/ttyd; do
+            grep -qF "$f" /tmp/rootfs.txt || { echo "::error::rootfs 缺 $f"; exit 1; }
+          done
+          echo "通过"
 
           echo "=== /lib/firmware 内容 ==="
           grep -i '/lib/firmware/' /tmp/rootfs.txt || echo "(空)"

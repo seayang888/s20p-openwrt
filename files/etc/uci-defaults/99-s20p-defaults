@@ -1,5 +1,7 @@
 #!/bin/sh
 # CLX-S20P first-boot defaults
+# Includes LuCI plugins: block-mount / luci-app-diskman / ttyd
+# Includes themes: Pulse (default), Cream, Rose
 
 # root / LuCI password: password (SHA-256 crypt)
 if [ -f /etc/shadow ]; then
