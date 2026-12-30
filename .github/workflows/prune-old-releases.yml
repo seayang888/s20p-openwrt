@@ -1,0 +1,30 @@
+name: prune-old-releases
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/prune-old-releases.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all releases except the latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          echo "Keeping latest release: $latest"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+            if [ "$tag" = "$latest" ]; then
+              continue
+            fi
+            echo "Deleting release $tag ..."
+            gh release delete "$tag" --yes --cleanup-tag
+          done
