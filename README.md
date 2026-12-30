@@ -6,6 +6,12 @@ CLX-S20P（MT7986A / 2GB DDR4 / 128GB eMMC / 双 2.5G + 5 口千兆 / M.2 / AX60
 
 本仓不含 OpenWrt 源码，只放"让它认识这块板子"所需的几个文本文件。CI 在构建时按固定提交克隆 `openwrt/openwrt`，把本仓内容叠上去再编译。
 
+## LuCI 界面
+
+![CLX-S20P OpenWrt LuCI Pulse 主题概览](docs/images/luci-overview.jpg)
+
+*CLX-S20P 运行 OpenWrt 25.12 + LuCI Pulse 主题（深色玻璃），概览页展示硬件状态、转发引擎与核心服务运行情况*
+
 ## 为什么不用 fork
 
 - 上游更新只需要改 `OPENWRT_REF` 一个变量，不用 merge
